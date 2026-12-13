@@ -12,6 +12,7 @@ import { Avatar, Button, HoloCard, Icon, Logo, Wordmark, Sheet, eur, reduced } f
 import { Community, Forum, News, Profile, SEED_POSTS } from './pages.jsx';
 import { setLangGlobal, LANG } from './i18n.js';
 import { CollectionBody } from './binder.jsx';
+import { supabase, getProfile, updateProfile, getCollection, addCards, getPosts, createPost, setLike, signOut, ago } from './lib/supabase.js';
 import { AccountMenu, BottomBar, CardSearch, CookieBar, Footer, GuidePage, GuidesList, Landing, LegalPage, Onboarding, ProPage, Settings, Shops } from './screens.jsx';
 
 const card = (id, name, num, rarity, raw, p9, p10, grade, pika) => ({ id, name, num, rarity, raw, p9, p10, grade, pika, src: `./img/${id}.jpg` });
@@ -30,7 +31,6 @@ const DEMO = card('meowth', 'Meowth', '092/103', 'Holo', 0.4, null, null, null);
 const _eur = (n) => n == null ? '—' : n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: n < 10 ? 2 : 0, maximumFractionDigits: n < 10 ? 2 : 0 });
 const SECTIONS_IN = [['carpeta', 'Carpeta'], ['comunidad', 'Comunidad'], ['noticias', 'Noticias'], ['foro', 'Foro'], ['guias', 'Guías'], ['tiendas', 'Tiendas']];
 const SECTIONS_OUT = [['inicio', 'Inicio'], ['noticias', 'Noticias'], ['guias', 'Guías'], ['foro', 'Foro'], ['pro', 'Pro']];
-const ME = { name: 'Marc', handle: 'marc' };
 
 function Nav({ value, onChange, sections }) {
   const SECTIONS = sections;
@@ -167,58 +167,115 @@ function PikaTracker({ owned, onOpen }) {
 
 export default function App() {
   const [tab, setTab] = useState('inicio');
-  const [session, setSession] = useState(false);
+  const [user, setUser] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const session = !!user;
   const [signup, setSignup] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [cookies, setCookies] = useState(true);
+  const [authMode, setAuthMode] = useState('signup');
+  const [onbStep, setOnbStep] = useState(0);
+  const [pending, setPending] = useState(() => { try { return sessionStorage.getItem('pendingDemo') === '1'; } catch { return false; } });
+  const [cookies, setCookies] = useState(() => { try { return !localStorage.getItem('cookies'); } catch { return true; } });
   const [lang, setLangState] = useState(LANG);
   const setLang = (l) => { setLangGlobal(l); setLangState(l); };
   useEffect(() => { document.documentElement.lang = lang; }, []);
-  const [owned, setOwned] = useState(START);
+  const [owned, setOwned] = useState([]);
   const [fresh, setFresh] = useState(null);
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState('valor');
   const [selected, setSelected] = useState(null);
   const [scanOpen, setScanOpen] = useState(false);
   const [scanKey, setScanKey] = useState(0);
-  const featuredList = START.slice(0, 4);
-  const [featured, setFeatured] = useState(featuredList[0]);
+  const featuredList = useMemo(() => [...owned].sort((a, b) => (b.p10 ?? b.raw) - (a.p10 ?? a.raw)).slice(0, 4), [owned]);
+  const [featuredId, setFeatured] = useState(null);
+  const featured = featuredList.find((c) => c.id === featuredId) ?? featuredList[0] ?? START[0];
+  const empty = owned.length === 0;
   const lastSel = useRef(START[0]);
   if (selected) lastSel.current = selected;
   const gridRef = useRef(null);
-  const [posts, setPosts] = useState(SEED_POSTS);
-  const [scansLeft, setScansLeft] = useState(7);
+  const [dbPosts, setDbPosts] = useState([]);
+  const [scansLeft, setScansLeft] = useState(10);
   const all = [...START, DEMO];
-  const openCard = (id) => setSelected(all.find((c) => c.id === id) ?? null);
+  const byId = (id) => all.find((c) => c.id === id);
+  const openCard = (id) => setSelected(byId(id) ?? null);
   const go = (t) => { setTab(t); window.scrollTo({ top: 0, behavior: 'auto' }); };
+  const ME = { name: profile?.display_name || profile?.username || 'Coleccionista', handle: profile?.username || '', email: user?.email };
+
+  // ---------- Sesión ----------
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, sess) => setUser(sess?.user ?? null));
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  const loadCollection = () => getCollection()
+    .then((rows) => setOwned(rows.map((r) => { const c = byId(r.card_id); return c && { ...c, grade: r.grade ?? c.grade }; }).filter(Boolean)))
+    .catch(() => toast(L('No se pudo cargar tu carpeta', 'Could not load your binder')));
+
+  useEffect(() => {
+    if (!user) { setProfile(null); setOwned([]); return; }
+    getProfile(user.id).then((p) => {
+      setProfile(p);
+      if (p && !p.onboarded) { setOnbStep(1); setSignup(true); }
+    }).catch(() => {});
+    loadCollection().then(() => {
+      if (pending) { setPending(false); try { sessionStorage.removeItem('pendingDemo'); } catch {} setTimeout(addDemo, 600); }
+    });
+    setTab((t) => (t === 'inicio' ? 'carpeta' : t));
+  }, [user?.id]);
+
+  // ---------- Comunidad ----------
+  const loadPosts = () => getPosts().then((rows) => setDbPosts(rows.map((r) => ({
+    id: r.id, who: r.author?.display_name || r.author?.username || 'Coleccionista', handle: r.author?.username || '',
+    when: ago(r.created_at, lang), text: r.body, cards: r.card_ids, tag: r.tag, comments: 0,
+    likes: r.post_likes.length, liked: !!user && r.post_likes.some((l) => l.user_id === user.id), mine: !!user && r.user_id === user.id,
+    onLike: (v) => setLike(r.id, v).catch(() => toast(L('No se pudo guardar el me gusta', 'Could not save the like'))),
+  })))).catch(() => {});
+  useEffect(() => { loadPosts(); }, [user?.id, lang]);
+  const posts = [...dbPosts, ...SEED_POSTS];
+  const publish = async (post) => {
+    try { await createPost(post); await loadPosts(); return true; }
+    catch { toast(L('No se pudo publicar', 'Could not post')); return false; }
+  };
 
   const total = owned.reduce((a, c) => a + c.raw, 0);
   const best = owned.reduce((a, c) => a + (c.p10 ?? c.raw), 0);
-  const q = query.trim().toLowerCase();
-  const list = useMemo(() => {
-    const l = owned.filter((c) => !q || c.name.toLowerCase().includes(q));
-    return sort === 'valor' ? [...l].sort((a, b) => b.raw - a.raw) : [...l].reverse();
-  }, [owned, q, sort]);
 
   const openScan = () => { setScanKey((k) => k + 1); setScanOpen(true); };
-  const login = (t = 'carpeta') => { setSession(true); go(t); };
-  const logout = () => { setSession(false); go('inicio'); toast(T("Sesión cerrada")); };
-  const finishSignup = () => { login('carpeta'); if (pending) { setPending(false); setTimeout(addDemo, 500); } };
+  const openAuth = (mode) => { setAuthMode(mode); setOnbStep(0); setSignup(true); };
+  const logout = async () => { await signOut(); go('inicio'); toast(T("Sesión cerrada")); };
+  const finishSignup = async (langs) => {
+    if (!user) return;
+    try { setProfile(await updateProfile(user.id, { langs, onboarded: true })); } catch {}
+    go('carpeta');
+  };
+  const saveProfile = async (patch) => {
+    try { setProfile(await updateProfile(user.id, patch)); toast(T("Cambios guardados")); }
+    catch (e) { toast(L('No se pudo guardar', 'Could not save'), { description: e.code === '23505' ? L('Ese usuario ya existe.', 'That username is taken.') : undefined }); }
+  };
   const save = () => {
-    if (!session) { setScanOpen(false); setPending(true); setTimeout(() => setSignup(true), 450); toast(T("Crea tu cuenta para guardarla"), { description: T("Es gratis y tardas un minuto.") }); return; }
+    if (!session) {
+      setScanOpen(false); setPending(true);
+      try { sessionStorage.setItem('pendingDemo', '1'); } catch {}
+      setTimeout(() => openAuth('signup'), 450);
+      toast(T("Crea tu cuenta para guardarla"), { description: T("Es gratis y tardas un minuto.") });
+      return;
+    }
     setScanOpen(false);
     addDemo();
   };
-  const addDemo = () => {
-    setOwned((o) => [...o, DEMO]);
+  const addDemo = async () => {
+    try { await addCards([{ card_id: DEMO.id }]); } catch { toast(L('No se pudo guardar la carta', 'Could not save the card')); return; }
+    setOwned((o) => (o.some((c) => c.id === DEMO.id) ? o : [...o, DEMO]));
     setScansLeft((n) => Math.max(0, n - 1));
     setTab('carpeta');
     setFresh(DEMO.id);
-    setSort('recientes');
     setTimeout(() => {
       gridRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-      toast(T("Meowth está en tu carpeta"), { description: T("Sube el valor de tu colección a") + ' ' + eur(total + DEMO.raw) + '.', action: { label: T("Ver carta"), onClick: () => setSelected(DEMO) } });
+      toast(T("Meowth está en tu carpeta"), { action: { label: T("Ver carta"), onClick: () => setSelected(DEMO) } });
     }, 350);
+  };
+  const importSample = async () => {
+    try { await addCards(START.map((c) => ({ card_id: c.id, grade: c.grade }))); await loadCollection(); toast(L('Cartas de ejemplo añadidas', 'Sample cards added')); }
+    catch { toast(L('No se pudieron añadir', 'Could not add them')); }
   };
 
   return (
@@ -248,8 +305,8 @@ export default function App() {
           </Button>
           <AccountMenu me={ME} go={go} onLogout={logout} active={['perfil', 'ajustes'].includes(tab)} />
           </>) : (<>
-            <Button size="sm" variant="ghost" onClick={() => login()} className="hide-xs">{T("Entrar")}</Button>
-            <Button size="sm" onClick={() => setSignup(true)}>{T("Crear cuenta")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => openAuth('login')} className="hide-xs">{T("Entrar")}</Button>
+            <Button size="sm" onClick={() => openAuth('signup')}>{T("Crear cuenta")}</Button>
           </>)}
         </div>
         {!session && <div className="mobile-tabs"><Nav value={tab} onChange={go} sections={SECTIONS_OUT} /></div>}
@@ -258,7 +315,21 @@ export default function App() {
       <main className="main">
        <AnimatePresence mode="wait" initial={false}>
        <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
-        {tab === 'carpeta' && (
+        {tab === 'carpeta' && empty && (
+          <section className="hero empty-hero">
+            <div className="hero-copy">
+              <p className="eyebrow">{L(`Hola, ${ME.name}`, `Hi, ${ME.name}`)}</p>
+              <h1 className="empty-title">{L('Tu carpeta está vacía', 'Your binder is empty')}</h1>
+              <p className="hero-sub">{L('Escanea tu primera carta y empieza a ver lo que vale tu colección.', 'Scan your first card and start seeing what your collection is worth.')}</p>
+              <div className="hero-actions">
+                <Button size="lg" onClick={openScan}>{T("Escanear una carta")}</Button>
+                <Button size="lg" variant="secondary" onClick={importSample}>{L('Añadir cartas de ejemplo', 'Add sample cards')}</Button>
+              </div>
+            </div>
+            <div className="hero-stage"><div className="ghost-stage" aria-hidden="true"><Logo size={72} /></div></div>
+          </section>
+        )}
+        {tab === 'carpeta' && !empty && (
           <>
             <section className="hero">
               <div className="hero-copy">
@@ -296,25 +367,25 @@ export default function App() {
           </>
         )}
 
-        {tab === 'comunidad' && <Community me={ME} posts={posts} setPosts={setPosts} onOpenCard={openCard} />}
+        {tab === 'comunidad' && <Community me={ME} posts={posts} onPublish={publish} attachCard={featuredList[0]} onOpenCard={openCard} />}
         {tab === 'noticias' && <News />}
-        {tab === 'foro' && <Forum me={ME} />}
-        {tab === 'inicio' && <Landing onSignup={() => setSignup(true)} onLogin={() => login()} onTryScan={openScan} onOpenGuide={(id) => go('guia:' + id)} />}
+        {tab === 'foro' && <Forum me={ME} uid={user?.id} />}
+        {tab === 'inicio' && <Landing onSignup={() => openAuth('signup')} onLogin={() => openAuth('login')} onTryScan={openScan} onOpenGuide={(id) => go('guia:' + id)} />}
         {tab === 'guias' && <GuidesList onOpen={(id) => go('guia:' + id)} />}
         {tab.startsWith('guia:') && <GuidePage id={tab.slice(5)} go={go} onOpenGuide={(id) => go('guia:' + id)} />}
         {tab.startsWith('legal:') && <LegalPage doc={tab.slice(6)} />}
         {tab === 'tiendas' && <Shops />}
         {tab === 'cartas' && <CardSearch owned={owned} query={query} setQuery={setQuery} onOpenCard={openCard} />}
         {tab === 'pro' && <ProPage />}
-        {tab === 'ajustes' && <Settings me={ME} go={go} onLogout={logout} lang={lang} setLang={setLang} />}
+        {tab === 'ajustes' && <Settings key={profile?.username} me={ME} go={go} onLogout={logout} lang={lang} setLang={setLang} onSaveProfile={saveProfile} />}
         {tab === 'perfil' && <Profile me={ME} owned={owned} posts={posts} scansLeft={scansLeft} onOpenCard={openCard} go={go} />}
        </motion.div>
        </AnimatePresence>
       </main>
       <Footer go={go} onCookies={() => setCookies(true)} lang={lang} setLang={setLang} />
       {session && <BottomBar tab={tab} go={go} onScan={openScan} />}
-      <CookieBar open={cookies} go={go} onDone={(c) => { setCookies(false); toast(T(c === 'todas' ? 'Cookies aceptadas' : 'Solo cookies necesarias')); }} />
-      <Onboarding open={signup} onOpenChange={setSignup} onFinish={finishSignup} />
+      <CookieBar open={cookies} go={go} onDone={(c) => { setCookies(false); try { localStorage.setItem('cookies', c); } catch {} toast(T(c === 'todas' ? 'Cookies aceptadas' : 'Solo cookies necesarias')); }} />
+      <Onboarding open={signup} onOpenChange={setSignup} onFinish={finishSignup} startStep={onbStep} mode={authMode} />
 
       <Sheet wide open={!!selected} onOpenChange={(o) => { if (!o) setSelected(null); }}>
         <CardDetail c={selected ?? lastSel.current} />

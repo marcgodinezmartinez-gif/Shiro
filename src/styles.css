@@ -625,3 +625,7 @@ textarea::placeholder{color:var(--dim)}
 
 .coll-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
 .coll-head h2{font-size:28px}
+.input.textarea{height:auto;padding:12px 14px;resize:vertical;line-height:1.5}
+.sent{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:20px;padding:18px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid var(--line)}.sent p{margin:0 0 6px;color:var(--muted)}
+.empty-title{font-size:clamp(36px,5vw,56px);line-height:1.05;letter-spacing:-.04em;margin:10px 0 16px}
+.ghost-stage{width:min(300px,70vw);aspect-ratio:63/88;border-radius:4.6%/3.3%;border:1.5px dashed rgba(255,255,255,.18);display:grid;place-items:center;color:rgba(255,255,255,.35)}

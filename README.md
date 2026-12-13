@@ -2,7 +2,7 @@
 
 Web para coleccionistas de cartas: carpeta, escáner, comunidad, foro, noticias, guías y tiendas. En español e inglés.
 
-> **Estado:** prototipo. Los datos son de ejemplo, el login y el escáner están simulados. No hay backend todavía.
+> **Estado:** cuentas, carpeta, comunidad y foro ya guardan en Supabase. El escáner, los precios y las cartas del set siguen siendo de ejemplo.
 
 ## Arrancar en local
 
@@ -32,6 +32,16 @@ Abre http://localhost:5173.
 
 Cada `git push` a `main` vuelve a publicar la web sola.
 
+## Supabase (una sola vez)
+
+1. **Base de datos:** en Supabase › **SQL Editor** › **New query**, pega `supabase/migrations/0001_init.sql` y pulsa **Run**. Crea las tablas, los permisos (RLS) y el almacén de fotos.
+2. **Direcciones permitidas:** en **Authentication › URL Configuration**, pon en **Site URL** la dirección de Vercel (o tu dominio) y añade en **Redirect URLs** esa misma dirección y `http://localhost:5173`.
+3. **Entrar con correo:** funciona tal cual (enlace mágico). Para producción conviene configurar un SMTP propio en **Authentication › Emails**, porque el de Supabase tiene un límite bajo de envíos por hora.
+4. **Google:** en **Authentication › Providers › Google**, activa y pega el Client ID y Secret que crees en Google Cloud Console (tipo «Aplicación web», URI de redirección: la que te muestra Supabase).
+5. **Apple:** necesita cuenta de desarrollador de Apple (99 $/año). Si no la tienes, deja Apple desactivado y quita el botón.
+
+La URL y la clave publicable ya van en el código (`src/lib/supabase.js`) y también se pueden poner como variables en Vercel (ver `.env.example`). Nunca pongas la `service_role` key en el frontend.
+
 ## Estructura
 
 | Archivo | Qué hay |
@@ -44,6 +54,8 @@ Cada `git push` a `main` vuelve a publicar la web sola.
 | `src/content.js` | Textos de las guías y de las páginas legales |
 | `src/i18n.js`, `src/en.json` | Idiomas: el español es la clave y `en.json` su traducción |
 | `src/brand.js` | Trazados del logo (castillo y nombre) |
+| `src/lib/supabase.js` | Cliente de Supabase y todas las consultas |
+| `supabase/migrations` | Esquema de la base de datos |
 | `public/img` | Fotos de las cartas |
 | `public/icons` | Iconos de la app, favicon y manifest |
 

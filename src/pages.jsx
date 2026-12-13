@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Drawer } from '@base-ui/react/drawer';
 import { Tabs } from '@base-ui/react/tabs';
 import { Progress } from '@base-ui/react/progress';
@@ -8,6 +8,9 @@ import { toast } from 'sonner';
 import clsx from 'clsx';
 import { T, L, LOCALE } from './i18n.js';
 import { Avatar, Button, EASE, HoloCard, Icon, Sheet, eur, img } from './ui.jsx';
+import { Input } from '@base-ui/react/input';
+import { getThreads, getReplies, createReply, createThread, setVote, ago } from './lib/supabase.js';
+import { LANG } from './i18n.js';
 
 /* ---------- Comunidad ---------- */
 export const SEED_POSTS = [
@@ -18,7 +21,9 @@ export const SEED_POSTS = [
 ];
 
 function Post({ p, onOpenCard }) {
-  const [liked, setLiked] = useState(false);
+  const [liked, setLiked] = useState(!!p.liked);
+  const base = p.likes - (p.liked ? 1 : 0);
+  const toggle = () => { const next = !liked; setLiked(next); p.onLike?.(next); };
   return (
     <motion.article layout className="post" initial={p.fresh ? { opacity: 0, y: -12 } : false} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE }}>
       <header className="post-head">
@@ -40,9 +45,9 @@ function Post({ p, onOpenCard }) {
         </div>
       )}
       <footer className="post-actions">
-        <button className={clsx('action', liked && 'is-liked')} onClick={() => setLiked((l) => !l)} aria-pressed={liked}>
+        <button className={clsx('action', liked && 'is-liked')} onClick={toggle} aria-pressed={liked}>
           <motion.span animate={liked ? { scale: [1, 1.3, 1] } : { scale: 1 }} transition={{ duration: 0.35 }} style={{ display: 'grid' }}><Icon.heart fill={liked ? 'currentColor' : 'none'} /></motion.span>
-          <NumberFlow value={p.likes + (liked ? 1 : 0)} />
+          <NumberFlow value={base + (liked ? 1 : 0)} />
         </button>
         <button className="action"><Icon.chat /><span>{p.comments}</span></button>
       </footer>
@@ -50,16 +55,18 @@ function Post({ p, onOpenCard }) {
   );
 }
 
-export function Community({ me, posts, setPosts, onOpenCard }) {
+export function Community({ me, posts, onPublish, attachCard, onOpenCard }) {
   const [text, setText] = useState('');
   const [attach, setAttach] = useState(false);
   const [filter, setFilter] = useState('todo');
   const list = posts.filter((p) => filter === 'todo' || p.tag === filter);
-  const publish = () => {
-    if (!text.trim()) return;
-    setPosts((ps) => [{ id: 'u' + Date.now(), who: me.name, handle: me.handle, when: 'ahora', text: text.trim(), cards: attach ? ['zorua'] : [], likes: 0, comments: 0, tag: attach ? 'Aperturas' : 'Charla', mine: true, fresh: true }, ...ps]);
-    setText(''); setAttach(false);
-    toast(T("Publicado"), { description: T("Ya lo ve la comunidad.") });
+  const [busy, setBusy] = useState(false);
+  const publish = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const ok = await onPublish({ body: text.trim(), card_ids: attach && attachCard ? [attachCard.id] : [], tag: attach ? 'Aperturas' : 'Charla' });
+    setBusy(false);
+    if (ok) { setText(''); setAttach(false); toast(T("Publicado"), { description: T("Ya lo ve la comunidad.") }); }
   };
   return (
     <section className="page feed-layout">
@@ -72,14 +79,14 @@ export function Community({ me, posts, setPosts, onOpenCard }) {
             <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={T("¿Qué te ha salido hoy?")} rows={2} />
             {attach && (
               <div className="composer-attach">
-                <img src={img('zorua')} alt="Zorua de Hisui" />
-                <span>{T("Zorua de Hisui, de tu carpeta")}</span>
+                <img src={attachCard?.src} alt="" />
+                <span>{attachCard ? `${T(attachCard.name)}, ${L('de tu carpeta', 'from your binder')}` : ''}</span>
                 <button onClick={() => setAttach(false)} aria-label={T("Quitar carta")}>×</button>
               </div>
             )}
             <div className="composer-bar">
-              <button className="action" onClick={() => setAttach(true)} disabled={attach}><Icon.card /><span>{T("Añadir carta")}</span></button>
-              <Button size="sm" onClick={publish} disabled={!text.trim()}>{T("Publicar")}</Button>
+              <button className="action" onClick={() => setAttach(true)} disabled={attach || !attachCard}><Icon.card /><span>{T("Añadir carta")}</span></button>
+              <Button size="sm" onClick={publish} disabled={!text.trim() || busy}>{T("Publicar")}</Button>
             </div>
           </div>
         </div>
@@ -187,68 +194,127 @@ const THREADS = [
   { id: 't5', cat: 'Intercambios', title: 'Busco Pikachu 18/30 y 19/30, ofrezco repetidos', who: 'Sergio', replies: 3, votes: 4, last: 'ayer', body: 'Tengo repetidos el 5 y el 12. Zona Madrid o por correo certificado.', answers: [] },
 ];
 
-export function Forum({ me }) {
+const CAT_OPTIONS = ['Compras', 'Graduar', 'Japonés y chino', 'Falsificaciones', 'Intercambios'];
+const nameOf = (a) => a?.display_name || a?.username || 'Coleccionista';
+
+export function Forum({ me, uid }) {
   const [cat, setCat] = useState('todo');
   const [open, setOpen] = useState(null);
   const [voted, setVoted] = useState({});
   const [replies, setReplies] = useState({});
   const [draft, setDraft] = useState('');
+  const [db, setDb] = useState([]);
+  const [dbAnswers, setDbAnswers] = useState([]);
+  const [compose, setCompose] = useState(false);
+  const [nt, setNt] = useState({ category: 'Compras', title: '', body: '' });
   const last = useRef(THREADS[0]);
   if (open) last.current = open;
-  const list = THREADS.filter((t) => cat === 'todo' || t.cat === cat).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+
+  const load = () => getThreads().then((rows) => setDb(rows.map((r) => ({
+    id: r.id, db: true, cat: r.category, title: r.title, body: r.body, solved: r.solved,
+    who: nameOf(r.author), replies: r.replies?.[0]?.count ?? 0,
+    votes: r.thread_votes.length, wasVoted: r.thread_votes.some((v) => v.user_id === uid),
+    last: ago(r.last_activity, LANG), answers: [],
+  })))).catch(() => {});
+  useEffect(() => { load(); }, [uid]);
+
+  const all = [...db, ...THREADS];
+  const list = all.filter((t) => cat === 'todo' || t.cat === cat).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
   const t = last.current;
-  const answers = [...t.answers, ...(replies[t.id] ?? [])];
-  const send = () => {
-    if (!draft.trim()) return;
-    setReplies((r) => ({ ...r, [t.id]: [...(r[t.id] ?? []), [me.name, draft.trim()]] }));
+  const answers = t.db ? dbAnswers : [...t.answers, ...(replies[t.id] ?? [])];
+
+  const openThread = (x) => {
+    setOpen(x);
+    if (x.db) { setDbAnswers([]); getReplies(x.id).then((rs) => setDbAnswers(rs.map((r) => [nameOf(r.author), r.body]))).catch(() => {}); }
+  };
+  const isVoted = (x) => voted[x.id] ?? !!x.wasVoted;
+  const vote = (x) => {
+    const next = !isVoted(x);
+    setVoted((v) => ({ ...v, [x.id]: next }));
+    if (x.db) setVote(x.id, next).catch(() => { setVoted((v) => ({ ...v, [x.id]: !next })); toast(L('No se pudo votar', 'Could not vote')); });
+  };
+  const send = async () => {
+    const body = draft.trim();
+    if (!body) return;
+    if (t.db) {
+      try { await createReply(t.id, body); setDbAnswers((a) => [...a, [me.name, body]]); load(); }
+      catch { toast(L('No se pudo publicar la respuesta', 'Could not post the reply')); return; }
+    } else {
+      setReplies((r) => ({ ...r, [t.id]: [...(r[t.id] ?? []), [me.name, body]] }));
+    }
     setDraft('');
     toast(T("Respuesta publicada"));
   };
+  const submitThread = async () => {
+    try {
+      await createThread({ category: nt.category, title: nt.title.trim(), body: nt.body.trim() });
+      setCompose(false); setNt({ category: 'Compras', title: '', body: '' }); load();
+      toast(L('Tema publicado', 'Topic posted'));
+    } catch { toast(L('No se pudo publicar el tema', 'Could not post the topic'), { description: L('El título necesita al menos 5 letras.', 'The title needs at least 5 characters.') }); }
+  };
+  const valueOf = (x) => x.votes - (x.wasVoted ? 1 : 0) + (isVoted(x) ? 1 : 0);
+
   return (
     <section className="page">
-      <div className="section-head"><div><h1>{T("Foro")}</h1><p className="lead" style={{ marginBottom: 0 }}>{T("Pregunta antes de pagar.")}</p></div><Button>{T("Nuevo tema")}</Button></div>
+      <div className="section-head"><div><h1>{T("Foro")}</h1><p className="lead" style={{ marginBottom: 0 }}>{T("Pregunta antes de pagar.")}</p></div><Button onClick={() => setCompose(true)}>{T("Nuevo tema")}</Button></div>
       <div className="forum">
         <nav className="cats" aria-label={T("Categorías")}>
           {CATS.map(([v, l]) => {
-            const n = v === 'todo' ? THREADS.length : THREADS.filter((x) => x.cat === v).length;
+            const n = v === 'todo' ? all.length : all.filter((x) => x.cat === v).length;
             return <button key={v} className={clsx('cat', cat === v && 'is-on')} onClick={() => setCat(v)}><span>{T(l)}</span><span className="cat-n">{n}</span></button>;
           })}
         </nav>
         <div className="threads">
           {list.map((x) => (
             <div className="thread" key={x.id}>
-              <button className={clsx('vote', voted[x.id] && 'is-on')} onClick={() => setVoted((v) => ({ ...v, [x.id]: !v[x.id] }))} aria-label={T("Votar")} aria-pressed={!!voted[x.id]}>
+              <button className={clsx('vote', isVoted(x) && 'is-on')} onClick={() => vote(x)} aria-label={T("Votar")} aria-pressed={isVoted(x)}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 5 4 15h16z" /></svg>
-                <NumberFlow value={x.votes + (voted[x.id] ? 1 : 0)} />
+                <NumberFlow value={valueOf(x)} />
               </button>
-              <button className="thread-main" onClick={() => setOpen(x)}>
-                <span className="thread-title">{x.pinned && <span className="chip chip-pin">{T("Fijado")}</span>}{x.solved && <span className="chip chip-ok">{T("Resuelto")}</span>}<b>{T(x.title)}</b></span>
-                <span className="thread-meta"><Avatar name={x.who} size={20} />{x.who} {L('en', 'in')} {T(x.cat)}. {L('Última respuesta', 'Last reply')} {T(x.last)}.</span>
+              <button className="thread-main" onClick={() => openThread(x)}>
+                <span className="thread-title">{x.pinned && <span className="chip chip-pin">{T("Fijado")}</span>}{x.solved && <span className="chip chip-ok">{T("Resuelto")}</span>}{!x.db && <span className="chip">{L('Ejemplo', 'Example')}</span>}<b>{x.db ? x.title : T(x.title)}</b></span>
+                <span className="thread-meta"><Avatar name={x.who} size={20} />{x.who} {L('en', 'in')} {T(x.cat)}. {L('Última actividad', 'Last activity')} {x.db ? x.last : T(x.last)}.</span>
               </button>
               <span className="replies"><Icon.chat width="15" height="15" />{x.replies + (replies[x.id]?.length ?? 0)}</span>
             </div>
           ))}
         </div>
       </div>
-      <p className="footnote">{T("Temas de ejemplo, a partir de dudas reales.")}</p>
 
       <Sheet wide open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
         <span className="chip">{T(t.cat)}</span>
-        <Drawer.Title className="d-title">{T(t.title)}</Drawer.Title>
+        <Drawer.Title className="d-title">{t.db ? t.title : T(t.title)}</Drawer.Title>
         <div className="op"><Avatar name={t.who} size={28} /><b>{t.who}</b><span>{T("pregunta")}</span></div>
-        <Drawer.Description className="article">{T(t.body)}</Drawer.Description>
+        <Drawer.Description className="article">{t.db ? t.body : T(t.body)}</Drawer.Description>
         <div className="answers">
           <b className="answers-title">{answers.length ? L(`${answers.length} respuestas`, `${answers.length} replies`) : T('Aún no hay respuestas')}</b>
           {answers.map(([w, a], i) => (
             <div className="answer" key={i}>
               <Avatar name={w} size={32} official={w === 'Shiro'} />
-              <div><b>{w}</b><p>{T(a)}</p></div>
+              <div><b>{w}</b><p>{t.db ? a : T(a)}</p></div>
             </div>
           ))}
         </div>
         <div className="reply">
           <textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={T("Escribe una respuesta")} rows={2} />
           <Button onClick={send} disabled={!draft.trim()}>{T("Responder")}</Button>
+        </div>
+      </Sheet>
+
+      <Sheet open={compose} onOpenChange={setCompose}>
+        <Drawer.Title className="d-title">{T("Nuevo tema")}</Drawer.Title>
+        <Drawer.Description className="d-desc">{L('Pregunta con detalle: precio, idioma y fotos ayudan a que te respondan antes.', 'Ask in detail: price, language and photos help people answer sooner.')}</Drawer.Description>
+        <div className="auth" style={{ marginTop: 18 }}>
+          <div className="choices">
+            {CAT_OPTIONS.map((c) => (
+              <button key={c} className={clsx('choice', nt.category === c && 'is-on')} onClick={() => setNt((v) => ({ ...v, category: c }))} aria-pressed={nt.category === c}>
+                <span>{T(c)}</span><span className="choice-check"><Icon.check /></span>
+              </button>
+            ))}
+          </div>
+          <label className="field"><span>{L('Título', 'Title')}</span><Input className="input input-lg" value={nt.title} maxLength={160} onChange={(e) => setNt((v) => ({ ...v, title: e.target.value }))} placeholder={L('¿Es buena esta caja a 90 €?', 'Is this box a good deal at €90?')} /></label>
+          <label className="field"><span>{L('Detalles', 'Details')}</span><textarea className="input input-lg textarea" rows={4} value={nt.body} maxLength={5000} onChange={(e) => setNt((v) => ({ ...v, body: e.target.value }))} /></label>
+          <Button size="lg" onClick={submitThread} disabled={nt.title.trim().length < 5}>{L('Publicar tema', 'Post topic')}</Button>
         </div>
       </Sheet>
     </section>

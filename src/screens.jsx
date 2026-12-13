@@ -12,6 +12,7 @@ import clsx from 'clsx';
 import { T, L, LOCALE, LANG } from './i18n.js';
 import { Avatar, Button, EASE, HoloCard, Icon, Logo, Wordmark, Sheet, eur, img } from './ui.jsx';
 import { GUIDES, LEGAL } from './content.js';
+import { signInWithEmail, signInWithProvider } from './lib/supabase.js';
 
 /* ---------- Texto largo ---------- */
 export function Article({ blocks }) {
@@ -234,12 +235,27 @@ export function Faq({ items }) {
 }
 
 /* ---------- Registro y bienvenida ---------- */
-export function Onboarding({ open, onOpenChange, onFinish }) {
-  const [step, setStep] = useState(0);
+export function Onboarding({ open, onOpenChange, onFinish, startStep = 0, mode = 'signup' }) {
+  const [step, setStep] = useState(startStep);
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  React.useEffect(() => { if (open) setStep(startStep); }, [open, startStep]);
+  const oauth = async (provider) => {
+    setBusy(true);
+    const { error } = await signInWithProvider(provider);
+    if (error) { setBusy(false); toast(L('No se pudo iniciar sesión', 'Could not sign in'), { description: error.message }); }
+  };
+  const magic = async () => {
+    setBusy(true);
+    const { error } = await signInWithEmail(email.trim());
+    setBusy(false);
+    if (error) toast(L('No se pudo enviar el enlace', 'Could not send the link'), { description: error.message });
+    else setSent(true);
+  };
   const [email, setEmail] = useState('');
   const [langs, setLangs] = useState(['Japonés']);
   const toggle = (l) => setLangs((ls) => ls.includes(l) ? ls.filter((x) => x !== l) : [...ls, l]);
-  const close = (o) => { onOpenChange(o); if (!o) setTimeout(() => setStep(0), 400); };
+  const close = (o) => { onOpenChange(o); if (!o) setTimeout(() => { setStep(startStep); setSent(false); }, 400); };
   return (
     <Sheet open={open} onOpenChange={close}>
       <div className="steps" aria-hidden="true">{[0, 1, 2].map((i) => <span key={i} className={clsx(i <= step && 'on')} />)}</div>
@@ -247,16 +263,24 @@ export function Onboarding({ open, onOpenChange, onFinish }) {
         <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.22, ease: EASE }}>
           {step === 0 && (
             <>
-              <Drawer.Title className="d-title">{T("Crea tu cuenta")}</Drawer.Title>
-              <Drawer.Description className="d-desc">{T("Gratis. Sin tarjeta.")}</Drawer.Description>
+              <Drawer.Title className="d-title">{mode === 'login' ? L('Entra en Shiro', 'Log in to Shiro') : T("Crea tu cuenta")}</Drawer.Title>
+              <Drawer.Description className="d-desc">{mode === 'login' ? L('Con la misma cuenta que usaste al registrarte.', 'With the same account you signed up with.') : T("Gratis. Sin tarjeta.")}</Drawer.Description>
+              {sent ? (
+                <div className="sent">
+                  <b>{L('Revisa tu correo', 'Check your email')}</b>
+                  <p>{L(`Te hemos enviado un enlace a ${email}. Ábrelo en este dispositivo para entrar.`, `We sent a link to ${email}. Open it on this device to log in.`)}</p>
+                  <Button variant="secondary" size="md" onClick={() => setSent(false)}>{L('Usar otro correo', 'Use another email')}</Button>
+                </div>
+              ) : (
               <div className="auth">
-                <Button variant="secondary" size="lg" onClick={() => setStep(1)}><GoogleMark />{T("Continuar con Google")}</Button>
-                <Button variant="secondary" size="lg" onClick={() => setStep(1)}><AppleMark />{T("Continuar con Apple")}</Button>
+                <Button variant="secondary" size="lg" disabled={busy} onClick={() => oauth('google')}><GoogleMark />{T("Continuar con Google")}</Button>
+                <Button variant="secondary" size="lg" disabled={busy} onClick={() => oauth('apple')}><AppleMark />{T("Continuar con Apple")}</Button>
                 <div className="or">{T("o con tu correo")}</div>
                 <label className="field"><span>{T("Correo")}</span><Input className="input input-lg" type="email" placeholder={T("tu@correo.com")} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-                <Button size="lg" disabled={!/.+@.+\..+/.test(email)} onClick={() => setStep(1)}>{T("Continuar")}</Button>
+                <Button size="lg" disabled={busy || !/.+@.+\..+/.test(email)} onClick={magic}>{L('Enviarme un enlace', 'Email me a link')}</Button>
                 <p className="footnote center">{T("Al continuar aceptas el aviso legal y la política de privacidad.")}</p>
               </div>
+              )}
             </>
           )}
           {step === 1 && (
@@ -278,7 +302,7 @@ export function Onboarding({ open, onOpenChange, onFinish }) {
               <span className="app-icon big" aria-hidden="true"><Logo size={88} /></span>
               <Drawer.Title className="d-title center">{T("Todo listo")}</Drawer.Title>
               <Drawer.Description className="d-desc center">{T("Escanea tu primera carta y empieza tu carpeta. Tienes 10 escaneos gratis cada mes.")}</Drawer.Description>
-              <Button size="lg" className="full" onClick={() => { close(false); onFinish(); }}>{T("Ir a mi carpeta")}</Button>
+              <Button size="lg" className="full" onClick={() => { close(false); onFinish(langs); }}>{T("Ir a mi carpeta")}</Button>
             </div>
           )}
         </motion.div>
@@ -347,16 +371,20 @@ function Toggle({ label, desc, defaultChecked }) {
     </label>
   );
 }
-export function Settings({ me, go, onLogout, lang, setLang }) {
+export function Settings({ me, go, onLogout, lang, setLang, onSaveProfile }) {
+  const [name, setName] = useState(me.name);
+  const [handle, setHandle] = useState(me.handle);
+  const valid = /^[a-z0-9_.]{3,24}$/.test(handle);
   return (
     <section className="page settings">
       <h1>{T("Ajustes")}</h1>
       <div className="settings-group">
         <h2>{T("Cuenta")}</h2>
-        <label className="field"><span>{T("Nombre")}</span><Input className="input input-lg" defaultValue={me.name} /></label>
-        <label className="field"><span>{T("Usuario")}</span><Input className="input input-lg" defaultValue={'@' + me.handle} /></label>
-        <label className="field"><span>{T("Correo")}</span><Input className="input input-lg" defaultValue="marc@ejemplo.com" type="email" /></label>
-        <Button size="md" onClick={() => toast(T("Cambios guardados"))}>{T("Guardar cambios")}</Button>
+        <label className="field"><span>{T("Nombre")}</span><Input className="input input-lg" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="field"><span>{T("Usuario")}</span><Input className="input input-lg" value={handle} maxLength={24} onChange={(e) => setHandle(e.target.value.toLowerCase().replace('@', ''))} /></label>
+        <label className="field"><span>{T("Correo")}</span><Input className="input input-lg" value={me.email ?? ''} type="email" disabled /></label>
+        {!valid && <p className="footnote">{L('El usuario lleva de 3 a 24 letras, números, puntos o guiones bajos.', 'Usernames are 3 to 24 letters, numbers, dots or underscores.')}</p>}
+        <Button size="md" disabled={!valid} onClick={() => onSaveProfile({ display_name: name.trim(), username: handle })}>{T("Guardar cambios")}</Button>
       </div>
       <div className="settings-group">
         <h2>{L('Idioma', 'Language')}</h2>
