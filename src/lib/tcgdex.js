@@ -8,11 +8,20 @@ export const CARD_LANGS = [
   ['fr', 'Français', 'FR'], ['de', 'Deutsch', 'DE'], ['it', 'Italiano', 'IT'], ['pt', 'Português', 'PT'],
 ];
 const WESTERN = new Set(['es', 'en', 'fr', 'de', 'it', 'pt']);
+// Sets de Pokémon TCG Pocket (juego de móvil): no son cartas físicas
+export const isPocket = (id) => /^(A|B)\d+[a-z]?$/i.test(id) || /^P-[AB]$/i.test(id);
+const pocketCard = (cardId) => isPocket(String(cardId).split('-').slice(0, -1).join('-'));
 export const langTag = (l) => CARD_LANGS.find((x) => x[0] === l)?.[2] ?? String(l).toUpperCase();
 export const langName = (l) => CARD_LANGS.find((x) => x[0] === l)?.[1] ?? l;
 export const cardLang = (l) => (CARD_LANGS.some((x) => x[0] === l) ? l : 'en');
 export const img = (base, q = 'high') => (base ? `${base}/${q}.webp` : null);
 export const logoUrl = (base) => (base ? `${base}.webp` : null);
+// <img onError>: si el logo en un idioma no existe, prueba el inglés; si tampoco, lo oculta
+export const logoFallback = (e) => {
+  const el = e.currentTarget;
+  const en = el.src.replace(/assets\.tcgdex\.net\/(es|fr|de|it|pt)\//, 'assets.tcgdex.net/en/');
+  if (en !== el.src) el.src = en; else el.style.visibility = 'hidden';
+};
 
 const enc = encodeURIComponent;
 
@@ -45,18 +54,24 @@ export async function searchCards(q, lang, signal) {
   const enImg = new Map((en || []).map((c) => [c.id, c.image]));
   return main
     .map((c) => ({ ...c, image: c.image || enImg.get(c.id) }))
-    .filter((c) => c.image)
+    .filter((c) => c.image && !pocketCard(c.id))
     .map((c) => ({ id: c.id, name: c.name, localId: c.localId, src: img(c.image, 'low') }));
 }
 
 // Lista de sets de un idioma, del más reciente al más antiguo.
 export async function getSets(lang) {
   const L = cardLang(lang);
-  const key = `tcgdex:sets:${L}`;
+  const key = `tcgdex:sets2:${L}`;
   const hit = cached(key);
   if (hit) return hit;
   const list = (await get(`/${L}/sets`)) || [];
-  const v = [...list].reverse().map((s) => ({ id: s.id, name: s.name, logo: logoUrl(s.logo), total: s.cardCount?.total ?? null, official: s.cardCount?.official ?? null }));
+  // Logos que faltan en un idioma: se toman del inglés
+  if (WESTERN.has(L) && L !== 'en' && list.some((x) => !x.logo)) {
+    const en = (await get('/en/sets').catch(() => [])) || [];
+    const logos = new Map(en.map((x) => [x.id, x.logo]));
+    list.forEach((x) => { if (!x.logo) x.logo = logos.get(x.id); });
+  }
+  const v = [...list].reverse().filter((s) => !isPocket(s.id)).map((s) => ({ id: s.id, name: s.name, logo: logoUrl(s.logo), total: s.cardCount?.total ?? null, official: s.cardCount?.official ?? null }));
   store(key, v);
   return v;
 }
@@ -66,7 +81,7 @@ const fmtNum = (localId, total) => (total && /^\d+$/.test(localId) ? `${String(l
 // Un set con todas sus cartas, en orden.
 export async function getSet(id, lang) {
   const L = cardLang(lang);
-  const key = `tcgdex:set:${L}:${id}`;
+  const key = `tcgdex:set2:${L}:${id}`;
   const hit = cached(key);
   if (hit) return hit;
   let d = await get(`/${L}/sets/${enc(id)}`);
@@ -164,7 +179,7 @@ export async function queryCards(f, lang, page = 1, signal) {
     const en = (await get(`/en/cards?${p.toString()}`, signal).catch(() => [])) || [];
     enImg = new Map(en.map((c) => [c.id, c.image]));
   }
-  return list.map((c) => ({ id: c.id, name: c.name, localId: c.localId, src: img(c.image || enImg.get(c.id), 'low') })).filter((c) => c.src);
+  return list.filter((c) => !pocketCard(c.id)).map((c) => ({ id: c.id, name: c.name, localId: c.localId, src: img(c.image || enImg.get(c.id), 'low') })).filter((c) => c.src);
 }
 
 async function listOf(kind, lang) {

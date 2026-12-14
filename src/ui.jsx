@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Drawer } from '@base-ui/react/drawer';
 import { cva } from 'class-variance-authority';
 import clsx from 'clsx';
@@ -53,9 +53,23 @@ export function HoloCard({ c, className, tilt = 14, intro = false }) {
     const delay = setTimeout(() => { id = requestAnimationFrame(step); }, 350);
     return () => { clearTimeout(delay); cancelAnimationFrame(id); };
   }, [intro, c.id]);
+  // Si la imagen en un idioma no existe, se prueba la inglesa; si tampoco, un hueco con el nombre
+  const [src, setSrc] = useState(c.src);
+  useEffect(() => { setSrc(c.src); }, [c.src]);
+  const fail = () => {
+    const en = src && src.replace(/assets\.tcgdex\.net\/(es|fr|de|it|pt)\//, 'assets.tcgdex.net/en/');
+    setSrc(en && en !== src ? en : null);
+  };
+  if (!src) {
+    return (
+      <div className={clsx('holo holo-missing', className)}>
+        <span><b>{c.name}</b>{c.num || c.localId ? <small>{c.num || c.localId}</small> : null}</span>
+      </div>
+    );
+  }
   return (
     <div ref={ref} className={clsx('holo', className)} onPointerMove={move} onPointerLeave={leave} onPointerCancel={leave}>
-      <img src={c.src} alt={c.name} draggable="false" decoding="async" />
+      <img src={src} alt={c.name} draggable="false" decoding="async" loading="lazy" onError={fail} />
       <span className="holo-shine" />
       <span className="holo-glare" />
     </div>

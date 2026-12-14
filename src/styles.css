@@ -806,3 +806,10 @@ textarea::placeholder{color:var(--dim)}
 .bars b{font-weight:600;font-variant-numeric:tabular-nums;min-width:48px;text-align:right}
 @media (max-width:760px){.stats-grid{grid-template-columns:1fr}}
 .viewfinder{cursor:pointer}
+
+/* Carta sin imagen disponible */
+.holo-missing{aspect-ratio:63/88;border-radius:4.6%/3.3%;background:linear-gradient(160deg,#22232a,#18191e);box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center;text-align:center;padding:10%}
+.holo-missing span{display:flex;flex-direction:column;gap:4px}
+.holo-missing b{font-size:13px;font-weight:600;line-height:1.25}
+.holo-missing small{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.chase-card .holo-missing b{font-size:12px}

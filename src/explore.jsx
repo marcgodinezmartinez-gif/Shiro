@@ -5,7 +5,7 @@ import { Input } from '@base-ui/react/input';
 import clsx from 'clsx';
 import { Button, HoloCard, Icon, eur } from './ui.jsx';
 import { T, L, LOCALE } from './i18n.js';
-import { getRarities, getSet, getSets, getTypes, langName, queryCards } from './lib/tcgdex.js';
+import { getRarities, getSet, getSets, getTypes, langName, logoFallback, queryCards } from './lib/tcgdex.js';
 import { getSetPrices } from './lib/supabase.js';
 import { LangChips } from './binders.jsx';
 
@@ -44,7 +44,7 @@ export function SetsDirectory({ lang, onOpenSet }) {
             <div className="set-grid">
               {list.map((s) => (
                 <button key={s.id} className="set-card" onClick={() => onOpenSet(s.id, cl)}>
-                  <span className="set-card-logo">{s.logo ? <img src={s.logo} alt="" loading="lazy" /> : <span className="binder-logo-ph" />}</span>
+                  <span className="set-card-logo">{s.logo ? <img src={s.logo} alt="" loading="lazy" onError={logoFallback} /> : <span className="binder-logo-ph" />}</span>
                   <span className="set-card-name">{s.name}</span>
                   <span className="set-card-meta">{s.total ? L(`${s.total} cartas`, `${s.total} cards`) : ''}<span className="muted"> · {s.id}</span></span>
                 </button>
@@ -98,7 +98,7 @@ export function SetPage({ setId, lang, owned, session, onOpenCard, onLang, onAdd
       {onBack && <button className="back-link" onClick={onBack}>← {L('Todos los sets', 'All sets')}</button>}
       <header className="binder-head">
         <div className="binder-head-title">
-          {set?.logo ? <img className="binder-head-logo" src={set.logo} alt="" /> : null}
+          {set?.logo ? <img className="binder-head-logo" src={set.logo} alt="" onError={logoFallback} /> : null}
           <div>
             <h1>{set?.name ?? (state === 'loading' ? L('Cargando…', 'Loading…') : setId)}</h1>
             <p className="lead">

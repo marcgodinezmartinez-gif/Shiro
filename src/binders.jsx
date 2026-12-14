@@ -8,7 +8,7 @@ import NumberFlow from '@number-flow/react';
 import clsx from 'clsx';
 import { Button, HoloCard, Icon, Logo, Sheet, eur } from './ui.jsx';
 import { T, L, LOCALE } from './i18n.js';
-import { CARD_LANGS, getSet, getSets, langName, langTag } from './lib/tcgdex.js';
+import { CARD_LANGS, getSet, getSets, langName, langTag, logoFallback } from './lib/tcgdex.js';
 import { CollectionBody, ListView, Pocket } from './binder.jsx';
 
 // La carpeta de ejemplo (30th Celebration japonés, imágenes locales)
@@ -83,7 +83,7 @@ export function Shelf({ binderRows, owned, onOpenBinder, onNew }) {
               <button key={keyOf(g.setId, g.lang)} className="binder-tile" onClick={() => onOpenBinder(g.setId, g.lang)}>
                 <span className="binder-spine" aria-hidden="true" />
                 <span className="binder-logo">
-                  {m?.logo ? <img src={m.logo} alt="" loading="lazy" /> : g.setId === LOCAL_SET.id ? <Logo size={34} /> : <span className="binder-logo-ph" />}
+                  {m?.logo ? <img src={m.logo} alt="" loading="lazy" onError={logoFallback} /> : g.setId === LOCAL_SET.id ? <Logo size={34} /> : <span className="binder-logo-ph" />}
                 </span>
                 <span className="binder-name">{m?.name ?? g.setId}</span>
                 <span className="binder-lang">{langTag(g.lang)} · {langName(g.lang)}</span>
@@ -151,7 +151,7 @@ export function BinderView({ setId, lang, owned, query, fresh, onBack, onLang, o
       <button className="back-link" onClick={onBack}>← {L('Mis carpetas', 'My binders')}</button>
       <header className="binder-head">
         <div className="binder-head-title">
-          {set?.logo ? <img className="binder-head-logo" src={set.logo} alt="" /> : null}
+          {set?.logo ? <img className="binder-head-logo" src={set.logo} alt="" onError={logoFallback} /> : null}
           <div>
             <h1>{title || L('Cargando…', 'Loading…')}</h1>
             <p className="lead">{set?.serie ? `${set.serie}. ` : ''}{L(`Edición en ${langName(lang).toLowerCase()}.`, `${langName(lang)} edition.`)}</p>
@@ -274,7 +274,7 @@ export function NewBinderSheet({ open, onOpenChange, onCreate, defaultLang }) {
           {sets.state === 'done' && list.length === 0 && <p className="muted">{L('Ningún set se llama así.', 'No set matches that name.')}</p>}
           {list.slice(0, 120).map((s) => (
             <button key={s.id} className="set-row" onClick={() => onCreate(s.id, lang)}>
-              <span className="set-row-logo">{s.logo ? <img src={s.logo} alt="" loading="lazy" /> : null}</span>
+              <span className="set-row-logo">{s.logo ? <img src={s.logo} alt="" loading="lazy" onError={logoFallback} /> : null}</span>
               <span className="set-row-name">{s.name}</span>
               <span className="set-row-count">{s.total ? L(`${s.total} cartas`, `${s.total} cards`) : ''}</span>
             </button>
