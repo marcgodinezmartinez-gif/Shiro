@@ -502,17 +502,18 @@ export function ProPage() {
 }
 
 /* ---------- Ajustes ---------- */
-function Toggle({ label, desc, defaultChecked }) {
+function Toggle({ label, desc, defaultChecked, checked, onChange, disabled }) {
   return (
     <label className="setting">
       <span><b>{T(label)}</b><span>{T(desc)}</span></span>
-      <Switch.Root defaultChecked={defaultChecked} className="switch"><Switch.Thumb className="switch-thumb" /></Switch.Root>
+      <Switch.Root {...(onChange ? { checked, onCheckedChange: onChange } : { defaultChecked })} disabled={disabled} className="switch"><Switch.Thumb className="switch-thumb" /></Switch.Root>
     </label>
   );
 }
-export function Settings({ me, go, onLogout, lang, setLang, onSaveProfile }) {
+export function Settings({ me, profile, go, onLogout, lang, setLang, onSaveProfile }) {
   const [name, setName] = useState(me.name);
   const [handle, setHandle] = useState(me.handle);
+  const [bio, setBio] = useState(profile?.bio ?? '');
   const valid = /^[a-z0-9_.]{3,24}$/.test(handle);
   return (
     <section className="page settings">
@@ -523,7 +524,11 @@ export function Settings({ me, go, onLogout, lang, setLang, onSaveProfile }) {
         <label className="field"><span>{T("Usuario")}</span><Input className="input input-lg" value={handle} maxLength={24} onChange={(e) => setHandle(e.target.value.toLowerCase().replace('@', ''))} /></label>
         <label className="field"><span>{T("Correo")}</span><Input className="input input-lg" value={me.email ?? ''} type="email" disabled /></label>
         {!valid && <p className="footnote">{L('El usuario lleva de 3 a 24 letras, números, puntos o guiones bajos.', 'Usernames are 3 to 24 letters, numbers, dots or underscores.')}</p>}
-        <Button size="md" disabled={!valid} onClick={() => onSaveProfile({ display_name: name.trim(), username: handle })}>{T("Guardar cambios")}</Button>
+        <label className="field"><span>{L('Sobre ti', 'About you')}</span><textarea className="input textarea" rows={3} maxLength={200} value={bio} onChange={(e) => setBio(e.target.value)} placeholder={L('Qué coleccionas, qué buscas, desde dónde…', 'What you collect, what you’re after, where you’re from…')} /><small className="field-hint">{bio.length}/200</small></label>
+        <div className="row-gap">
+          <Button size="md" disabled={!valid} onClick={() => onSaveProfile({ display_name: name.trim(), username: handle, bio: bio.trim() })}>{T("Guardar cambios")}</Button>
+          {me.handle && <Button size="md" variant="ghost" onClick={() => go(`u:${me.handle}`)}>{L('Ver mi perfil público', 'View my public profile')}</Button>}
+        </div>
       </div>
       <div className="settings-group">
         <h2>{L('Idioma', 'Language')}</h2>
@@ -531,8 +536,9 @@ export function Settings({ me, go, onLogout, lang, setLang, onSaveProfile }) {
       </div>
       <div className="settings-group">
         <h2>{T("Privacidad")}</h2>
-        <Toggle label="Perfil público" desc="Otros pueden ver tu vitrina y tus publicaciones." defaultChecked />
-        <Toggle label="Mostrar el valor de mi carpeta" desc="Si lo apagas, solo lo ves tú." />
+        <Toggle label="Perfil público" desc="Otros pueden ver tu perfil, tus publicaciones y seguirte." checked={profile?.public_profile ?? true} onChange={(v) => onSaveProfile({ public_profile: v })} disabled={!profile} />
+        <Toggle label={L('Enseñar mi colección', 'Show my collection')} desc={L('Tus carpetas y tu vitrina se ven en tu perfil.', 'Your binders and showcase appear on your profile.')} checked={profile?.show_collection ?? true} onChange={(v) => onSaveProfile({ show_collection: v })} disabled={!profile || !profile.public_profile} />
+        <Toggle label="Mostrar el valor de mi carpeta" desc="Si lo apagas, solo lo ves tú." checked={profile?.show_value ?? true} onChange={(v) => onSaveProfile({ show_value: v })} disabled={!profile || !profile.public_profile} />
       </div>
       <div className="settings-group">
         <h2>{T("Avisos")}</h2>

@@ -45,7 +45,7 @@ export function LangChips({ value, onChange, label }) {
 }
 
 /* ---------- Estantería: una carpeta por set e idioma ---------- */
-export function Shelf({ binderRows, owned, onOpenBinder, onNew }) {
+export function Shelf({ binderRows, owned, onOpenBinder, onNew, readOnly, title }) {
   const groups = useMemo(() => {
     const map = new Map();
     const touch = (setId, lang, t) => {
@@ -62,15 +62,19 @@ export function Shelf({ binderRows, owned, onOpenBinder, onNew }) {
   return (
     <>
       <div className="coll-head">
-        <h2>{L('Mis carpetas', 'My binders')}</h2>
-        <Button variant="secondary" onClick={onNew}>{L('Nueva carpeta', 'New binder')}</Button>
+        <h2>{title ?? L('Mis carpetas', 'My binders')}</h2>
+        {!readOnly && <Button variant="secondary" onClick={onNew}>{L('Nueva carpeta', 'New binder')}</Button>}
       </div>
       {groups.length === 0 ? (
+        readOnly ? (
+          <div className="empty"><b>{L('Aún no tiene carpetas', 'No binders yet')}</b></div>
+        ) : (
         <div className="empty">
           <b>{L('Aún no tienes carpetas', 'No binders yet')}</b>
           <p>{L('Crea una por cada set que coleccionas, en el idioma de tus cartas.', 'Create one for each set you collect, in the language of your cards.')}</p>
           <Button onClick={onNew}>{L('Crear mi primera carpeta', 'Create my first binder')}</Button>
         </div>
+        )
       ) : (
         <div className="shelf">
           {groups.map((g) => {
@@ -113,7 +117,7 @@ function MissingPocket({ c, onOpen }) {
   );
 }
 
-export function BinderView({ setId, lang, owned, query, fresh, onBack, onLang, onOpenOwned, onOpenMissing, onRemoveBinder }) {
+export function BinderView({ setId, lang, owned, query, fresh, onBack, onLang, onOpenOwned, onOpenMissing, onRemoveBinder, title: ownerTitle, backLabel }) {
   const local = setId === LOCAL_SET.id;
   const [set, setSet] = useState(null);
   const [state, setState] = useState('loading');
@@ -148,7 +152,8 @@ export function BinderView({ setId, lang, owned, query, fresh, onBack, onLang, o
 
   return (
     <section className="page binder-page">
-      <button className="back-link" onClick={onBack}>← {L('Mis carpetas', 'My binders')}</button>
+      <button className="back-link" onClick={onBack}>← {backLabel ?? L('Mis carpetas', 'My binders')}</button>
+      {ownerTitle && <p className="binder-owner">{ownerTitle}</p>}
       <header className="binder-head">
         <div className="binder-head-title">
           {set?.logo ? <img className="binder-head-logo" src={set.logo} alt="" onError={logoFallback} /> : null}

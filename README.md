@@ -42,6 +42,8 @@ Cada `git push` a `main` vuelve a publicar la web sola.
 5. **Variantes y precios:** ejecuta también `0003_variantes_precios.sql`.
 6. **Precios diarios:** en Supabase › **Project Settings › API Keys**, copia la clave **secret** (o la antigua `service_role`). En GitHub › tu repo › **Settings › Secrets and variables › Actions › New repository secret**, créala con el nombre `SUPABASE_SECRET_KEY`. Luego, en la pestaña **Actions**, abre «Precios diarios» y pulsa **Run workflow** para la primera carga. A partir de ahí se ejecuta sola cada día.
 
+7. **Perfiles y seguir:** ejecuta `0004_perfiles_seguir.sql`.
+
 La URL y la clave publicable ya van en el código (`src/lib/supabase.js`) y también se pueden poner como variables en Vercel (ver `.env.example`). Nunca pongas la `service_role` key en el frontend.
 
 ## Estructura

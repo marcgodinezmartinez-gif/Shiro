@@ -21,16 +21,18 @@ export const SEED_POSTS = [
   { id: 'p4', who: 'Alba', handle: 'alba.collects', when: 'ayer', text: '¿Alguien en Barcelona para cambiar Pikachus de los 30? Tengo repetidos el 3, el 11 y el 26.', cards: [], likes: 19, comments: 11, tag: 'Intercambios' },
 ];
 
-function Post({ p, onOpenCard }) {
+export function Post({ p, onOpenCard, onOpenUser }) {
   const [liked, setLiked] = useState(!!p.liked);
   const base = p.likes - (p.liked ? 1 : 0);
   const toggle = () => { const next = !liked; setLiked(next); p.onLike?.(next); };
   return (
     <motion.article layout className="post" initial={p.fresh ? { opacity: 0, y: -12 } : false} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE }}>
       <header className="post-head">
-        <Avatar name={p.who} official={p.official} />
+        {p.db && onOpenUser
+          ? <button className="avatar-btn" onClick={() => onOpenUser(p.handle)} aria-label={L(`Perfil de ${p.who}`, `${p.who}'s profile`)}><Avatar name={p.who} official={p.official} /></button>
+          : <Avatar name={p.who} official={p.official} />}
         <div className="post-who">
-          <b>{p.who}{p.official && <span className="verified" title={T("Cuenta oficial")}><Icon.check /></span>}</b>
+          <b>{p.db && onOpenUser ? <button className="name-link" onClick={() => onOpenUser(p.handle)}>{p.who}</button> : p.who}{p.official && <span className="verified" title={T("Cuenta oficial")}><Icon.check /></span>}</b>
           <span>@{p.handle}, {T(p.when)}</span>
         </div>
         <span className="chip">{T(p.tag)}</span>
@@ -64,11 +66,12 @@ function PostCardArt({ id }) {
   return c ? <HoloCard c={c} tilt={10} /> : <div className="ghost-card is-loading" />;
 }
 
-export function Community({ me, posts, onPublish, attachCard, onOpenCard }) {
+export function Community({ me, posts, onPublish, attachCard, onOpenCard, onOpenUser, followingIds, people }) {
   const [text, setText] = useState('');
   const [attach, setAttach] = useState(false);
   const [filter, setFilter] = useState('todo');
-  const list = posts.filter((p) => filter === 'todo' || p.tag === filter);
+  const following = new Set(followingIds ?? []);
+  const list = posts.filter((p) => filter === 'todo' || (filter === 'siguiendo' ? p.db && following.has(p.userId) : p.tag === filter));
   const [busy, setBusy] = useState(false);
   const publish = async () => {
     if (!text.trim() || busy) return;
@@ -101,18 +104,32 @@ export function Community({ me, posts, onPublish, attachCard, onOpenCard }) {
         </div>
         <Tabs.Root value={filter} onValueChange={setFilter}>
           <Tabs.List className="seg seg-scroll" aria-label={T("Filtrar")}>
-            {[['todo', 'Todo'], ['Aperturas', 'Aperturas'], ['Precios', 'Precios'], ['Intercambios', 'Intercambios']].map(([v, l]) => <Tabs.Tab key={v} value={v} className="seg-tab">{T(l)}</Tabs.Tab>)}
+            {[['todo', 'Todo'], ['siguiendo', L('Siguiendo', 'Following')], ['Aperturas', 'Aperturas'], ['Precios', 'Precios'], ['Intercambios', 'Intercambios']].map(([v, l]) => <Tabs.Tab key={v} value={v} className="seg-tab">{T(l)}</Tabs.Tab>)}
             <Tabs.Indicator className="seg-indicator" />
           </Tabs.List>
         </Tabs.Root>
         <div className="posts">
           <AnimatePresence initial={false}>
-            {list.map((p) => <Post key={p.id} p={p} onOpenCard={onOpenCard} />)}
+            {list.map((p) => <Post key={p.id} p={p} onOpenCard={onOpenCard} onOpenUser={onOpenUser} />)}
           </AnimatePresence>
         </div>
+        {filter === 'siguiendo' && list.length === 0 && (
+          <div className="empty"><b>{following.size ? L('Las personas que sigues aún no han publicado', 'People you follow haven’t posted yet') : L('Aún no sigues a nadie', 'You don’t follow anyone yet')}</b><p>{L('Toca el nombre de alguien en la comunidad o en el foro para ver su perfil y seguirle.', 'Tap someone’s name in the community or forum to see their profile and follow them.')}</p></div>
+        )}
         <p className="footnote">{T("Publicaciones de ejemplo, salvo las tuyas.")}</p>
       </div>
       <aside className="side">
+        {people?.length > 0 && (
+          <div className="panel">
+            <b className="panel-title">{L('Coleccionistas activos', 'Active collectors')}</b>
+            {people.map((u) => (
+              <button key={u.handle} className="trend" onClick={() => onOpenUser(u.handle)}>
+                <Avatar name={u.who} size={30} />
+                <span><b>{u.who}</b><span>@{u.handle}</span></span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="panel">
           <b className="panel-title">{T("Lo más buscado hoy")}</b>
           {[['pika037', 'Pikachu de OOYAMA', '21/30'], ['zorua', 'Zorua de Hisui AR', '122/103'], ['pikaex', 'Pikachu ex', '048/103']].map(([id, n, num], i) => (
@@ -206,7 +223,8 @@ const THREADS = [
 const CAT_OPTIONS = ['Compras', 'Graduar', 'Japonés y chino', 'Falsificaciones', 'Intercambios'];
 const nameOf = (a) => a?.display_name || a?.username || 'Coleccionista';
 
-export function Forum({ me, uid }) {
+export function Forum({ me, uid, onOpenUser, focusId, onFocused }) {
+  const who = (name, handle) => (handle && onOpenUser ? <button className="name-link" onClick={(e) => { e.stopPropagation(); setOpen(null); onOpenUser(handle); }}>{name}</button> : name);
   const [cat, setCat] = useState('todo');
   const [open, setOpen] = useState(null);
   const [voted, setVoted] = useState({});
@@ -221,7 +239,7 @@ export function Forum({ me, uid }) {
 
   const load = () => getThreads().then((rows) => setDb(rows.map((r) => ({
     id: r.id, db: true, cat: r.category, title: r.title, body: r.body, solved: r.solved,
-    who: nameOf(r.author), replies: r.replies?.[0]?.count ?? 0,
+    who: nameOf(r.author), handle: r.author?.username, replies: r.replies?.[0]?.count ?? 0,
     votes: r.thread_votes.length, wasVoted: r.thread_votes.some((v) => v.user_id === uid),
     last: ago(r.last_activity, LANG), answers: [],
   })))).catch(() => {});
@@ -232,9 +250,14 @@ export function Forum({ me, uid }) {
   const t = last.current;
   const answers = t.db ? dbAnswers : [...t.answers, ...(replies[t.id] ?? [])];
 
+  useEffect(() => {
+    if (!focusId) return;
+    const x = db.find((d) => d.id === focusId);
+    if (x) { openThread(x); onFocused?.(); }
+  }, [focusId, db]);
   const openThread = (x) => {
     setOpen(x);
-    if (x.db) { setDbAnswers([]); getReplies(x.id).then((rs) => setDbAnswers(rs.map((r) => [nameOf(r.author), r.body]))).catch(() => {}); }
+    if (x.db) { setDbAnswers([]); getReplies(x.id).then((rs) => setDbAnswers(rs.map((r) => [nameOf(r.author), r.body, r.author?.username]))).catch(() => {}); }
   };
   const isVoted = (x) => voted[x.id] ?? !!x.wasVoted;
   const vote = (x) => {
@@ -293,14 +316,14 @@ export function Forum({ me, uid }) {
       <Sheet wide open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
         <span className="chip">{T(t.cat)}</span>
         <Drawer.Title className="d-title">{t.db ? t.title : T(t.title)}</Drawer.Title>
-        <div className="op"><Avatar name={t.who} size={28} /><b>{t.who}</b><span>{T("pregunta")}</span></div>
+        <div className="op"><Avatar name={t.who} size={28} /><b>{t.db ? who(t.who, t.handle) : t.who}</b><span>{T("pregunta")}</span></div>
         <Drawer.Description className="article">{t.db ? t.body : T(t.body)}</Drawer.Description>
         <div className="answers">
           <b className="answers-title">{answers.length ? L(`${answers.length} respuestas`, `${answers.length} replies`) : T('Aún no hay respuestas')}</b>
-          {answers.map(([w, a], i) => (
+          {answers.map(([w, a, h], i) => (
             <div className="answer" key={i}>
               <Avatar name={w} size={32} official={w === 'Shiro'} />
-              <div><b>{w}</b><p>{t.db ? a : T(a)}</p></div>
+              <div><b>{t.db ? who(w, h) : w}</b><p>{t.db ? a : T(a)}</p></div>
             </div>
           ))}
         </div>

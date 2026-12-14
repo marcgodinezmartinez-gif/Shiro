@@ -813,3 +813,23 @@ textarea::placeholder{color:var(--dim)}
 .holo-missing b{font-size:13px;font-weight:600;line-height:1.25}
 .holo-missing small{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .chase-card .holo-missing b{font-size:12px}
+
+/* Perfiles públicos */
+.name-link{all:unset;cursor:pointer;color:inherit;font:inherit}
+.name-link:hover{text-decoration:underline;text-underline-offset:3px}
+.name-link:focus-visible{outline:2px solid #F5F5F7;outline-offset:2px;border-radius:3px}
+.avatar-btn{all:unset;cursor:pointer;border-radius:999px;display:inline-flex}
+.avatar-btn:focus-visible{outline:2px solid #F5F5F7;outline-offset:2px}
+.profile-bio{margin:8px 0 0;max-width:60ch;color:#d6d6dc;white-space:pre-line}
+.profile-stats dt .name-link{color:inherit}
+.profile-section{margin-top:32px}
+.profile-h{margin:40px 0 16px}
+.profile-skeleton{height:320px;border-radius:20px;background:linear-gradient(100deg,rgba(255,255,255,.02) 30%,rgba(255,255,255,.06) 50%,rgba(255,255,255,.02) 70%) 0 0/300% 100%;animation:shimmer 1.4s linear infinite}
+.profile-threads{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.profile-threads button{all:unset;box-sizing:border-box;width:100%;display:flex;flex-direction:column;gap:3px;padding:14px 16px;border-radius:12px;background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
+.profile-threads button:hover{background:rgba(255,255,255,.05)}
+.profile-threads button:focus-visible{outline:2px solid #F5F5F7}
+.profile-threads b{font-weight:580}
+.profile-threads span{font-size:13px;color:var(--muted)}
+.people-list{display:flex;flex-direction:column;gap:2px;margin-top:14px;max-height:60vh;overflow-y:auto}
+.binder-owner{margin:-8px 0 14px;color:var(--muted);font-size:14px}

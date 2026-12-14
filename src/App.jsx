@@ -11,11 +11,12 @@ import { T, L, LOCALE } from './i18n.js';
 import { Avatar, Button, HoloCard, Icon, Logo, Wordmark, Sheet, eur, reduced } from './ui.jsx';
 import { Community, Forum, News, Profile, SEED_POSTS } from './pages.jsx';
 import { setLangGlobal, LANG } from './i18n.js';
-import { supabase, getProfile, updateProfile, getCollection, addCards, setCopies, getPriceHistory, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, signOut, ago } from './lib/supabase.js';
+import { supabase, getProfile, updateProfile, getCollection, addCards, setCopies, getPriceHistory, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, getFollowingIds, signOut, ago } from './lib/supabase.js';
 import { getCard, langName, langTag, VARIANTS, variantPrice } from './lib/tcgdex.js';
 import { BinderView, NewBinderSheet, Shelf } from './binders.jsx';
 import { Explore, SetPage } from './explore.jsx';
 import { CollectionStats } from './stats.jsx';
+import { PublicProfile } from './profile.jsx';
 import { Scanner, FREE_SCANS, scansUsed } from './scanner.jsx';
 import { AccountMenu, BottomBar, CookieBar, Footer, GuidePage, GuidesList, Landing, LegalPage, Onboarding, ProPage, Settings, Shops } from './screens.jsx';
 
@@ -268,26 +269,28 @@ export default function App() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  const loadCollection = () => {
-    getBinders().then(setBinderRows).catch(() => {});
-    return getCollection()
-    .then((rows) => {
-      // Una entrada por carta e idioma, con sus copias por variante
-      const groups = new Map();
-      rows.forEach((r) => {
-        const k = `${r.card_id}|${r.lang ?? 'ja'}`;
-        if (!groups.has(k)) groups.set(k, { r, copies: {} });
-        const g = groups.get(k);
-        g.copies[r.variant ?? 'normal'] = (g.copies[r.variant ?? 'normal'] ?? 0) + (r.qty ?? 1);
-      });
-      return Promise.all([...groups.values()].map(async ({ r, copies }) => {
-        const l = r.lang ?? 'ja';
-        const c = local(r.card_id) ?? (await getCard(r.card_id, l).catch(() => null));
-        return c && withCopies({ ...c, lang: l, setId: r.set_id ?? c.setId, grade: r.grade ?? c.grade }, copies);
-      }));
-    })
-    .then((list) => setOwned(list.filter(Boolean)))
-    .catch(() => toast(L('No se pudo cargar tu carpeta', 'Could not load your binder')));
+  // Filas de collection_items → una carta por id e idioma, con sus copias por variante
+  const hydrate = (rows) => {
+    const groups = new Map();
+    rows.forEach((r) => {
+      const k = `${r.card_id}|${r.lang ?? 'ja'}`;
+      if (!groups.has(k)) groups.set(k, { r, copies: {} });
+      const g = groups.get(k);
+      g.copies[r.variant ?? 'normal'] = (g.copies[r.variant ?? 'normal'] ?? 0) + (r.qty ?? 1);
+    });
+    return Promise.all([...groups.values()].map(async ({ r, copies }) => {
+      const l = r.lang ?? 'ja';
+      const c = local(r.card_id) ?? (await getCard(r.card_id, l).catch(() => null));
+      return c && withCopies({ ...c, lang: l, setId: r.set_id ?? c.setId, grade: r.grade ?? c.grade }, copies);
+    })).then((list) => list.filter(Boolean));
+  };
+  const loadCollection = (uid = user?.id) => {
+    if (!uid) return Promise.resolve();
+    getBinders(uid).then(setBinderRows).catch(() => {});
+    return getCollection(uid)
+      .then(hydrate)
+      .then(setOwned)
+      .catch(() => toast(L('No se pudo cargar tu carpeta', 'Could not load your binder')));
   };
 
   useEffect(() => {
@@ -296,19 +299,32 @@ export default function App() {
       setProfile(p);
       if (p && !p.onboarded) { setOnbStep(1); setSignup(true); }
     }).catch(() => {});
-    loadCollection().then(() => {
+    loadCollection(user.id).then(() => {
       if (pending) { setPending(false); try { sessionStorage.removeItem('pendingDemo'); } catch {} setTimeout(addDemo, 600); }
     });
     setTab((t) => (t === 'inicio' ? 'carpeta' : t));
   }, [user?.id]);
 
   // ---------- Comunidad ----------
-  const loadPosts = () => getPosts().then((rows) => setDbPosts(rows.map((r) => ({
-    id: r.id, who: r.author?.display_name || r.author?.username || 'Coleccionista', handle: r.author?.username || '',
+  const toPost = (r) => ({
+    id: r.id, db: true, userId: r.user_id, who: r.author?.display_name || r.author?.username || 'Coleccionista', handle: r.author?.username || '',
     when: ago(r.created_at, lang), text: r.body, cards: r.card_ids, tag: r.tag, comments: 0,
     likes: r.post_likes.length, liked: !!user && r.post_likes.some((l) => l.user_id === user.id), mine: !!user && r.user_id === user.id,
-    onLike: (v) => setLike(r.id, v).catch(() => toast(L('No se pudo guardar el me gusta', 'Could not save the like'))),
-  })))).catch(() => {});
+    onLike: (v) => {
+      if (!user) { openAuth('signup'); return; }
+      setLike(r.id, v).catch(() => toast(L('No se pudo guardar el me gusta', 'Could not save the like')));
+    },
+  });
+  const loadPosts = () => getPosts().then((rows) => setDbPosts(rows.map(toPost))).catch(() => {});
+  const [followingIds, setFollowingIds] = useState([]);
+  useEffect(() => {
+    if (!user) { setFollowingIds([]); return; }
+    getFollowingIds(user.id).then(setFollowingIds).catch(() => {});
+  }, [user?.id]);
+  const [forumFocus, setForumFocus] = useState(null);
+  const openUser = (h) => { if (h) { setSelected(null); go(`u:${h}`); } };
+  // Coleccionistas que han publicado hace poco (para descubrir gente)
+  const people = [...new Map(dbPosts.filter((p) => p.handle && p.userId !== user?.id).map((p) => [p.handle, p])).values()].slice(0, 5);
   useEffect(() => { loadPosts(); }, [user?.id, lang]);
   const posts = [...dbPosts, ...SEED_POSTS];
   const publish = async (post) => {
@@ -505,9 +521,15 @@ export default function App() {
           </>
         )}
 
-        {tab === 'comunidad' && <Community me={ME} posts={posts} onPublish={publish} attachCard={featuredList[0]} onOpenCard={openCard} />}
+        {tab === 'comunidad' && <Community me={ME} posts={posts} onPublish={publish} attachCard={featuredList[0]} onOpenCard={openCard} onOpenUser={openUser} followingIds={followingIds} people={people} />}
         {tab === 'noticias' && <News />}
-        {tab === 'foro' && <Forum me={ME} uid={user?.id} />}
+        {tab === 'foro' && <Forum me={ME} uid={user?.id} onOpenUser={openUser} focusId={forumFocus} onFocused={() => setForumFocus(null)} />}
+        {(tab.startsWith('u:') || (tab === 'perfil' && profile)) && (
+          <PublicProfile key={tab} username={tab === 'perfil' ? profile.username : tab.slice(2)} myId={user?.id} session={session} hydrate={hydrate}
+            followingIds={followingIds} onFollowChange={(id, on) => setFollowingIds((f) => (on ? [...f, id] : f.filter((x) => x !== id)))}
+            toPost={toPost} onOpenCard={setSelected} onOpenMissing={(id, l) => openCard(id, l)} onOpenUser={openUser}
+            onOpenThread={(id) => { setForumFocus(id); go('foro'); }} onAuth={() => openAuth('signup')} go={go} />
+        )}
         {tab === 'inicio' && <Landing onSignup={() => openAuth('signup')} onLogin={() => openAuth('login')} onTryScan={openScan} onOpenGuide={(id) => go('guia:' + id)} />}
         {tab === 'guias' && <GuidesList onOpen={(id) => go('guia:' + id)} />}
         {tab.startsWith('guia:') && <GuidePage id={tab.slice(5)} go={go} onOpenGuide={(id) => go('guia:' + id)} />}
@@ -524,8 +546,8 @@ export default function App() {
             hasBinder={binderRows.some((b) => b.set_id === sid && b.lang === sl)} onAddBinder={createBinder} />;
         })()}
         {tab === 'pro' && <ProPage />}
-        {tab === 'ajustes' && <Settings key={profile?.username} me={ME} go={go} onLogout={logout} lang={lang} setLang={setLang} onSaveProfile={saveProfile} />}
-        {tab === 'perfil' && <Profile me={ME} owned={owned} posts={posts} scansLeft={scansLeft} onOpenCard={openCard} go={go} />}
+        {tab === 'ajustes' && <Settings key={profile?.username} me={ME} profile={profile} go={go} onLogout={logout} lang={lang} setLang={setLang} onSaveProfile={saveProfile} />}
+
        </motion.div>
        </AnimatePresence>
       </main>

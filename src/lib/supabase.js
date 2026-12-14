@@ -49,8 +49,8 @@ export async function updateProfile(userId, patch) {
 }
 
 // ---------- Colección ----------
-export async function getCollection() {
-  const { data, error } = await supabase.from('collection_items').select('card_id, lang, set_id, variant, qty, grade, added_at').order('added_at');
+export async function getCollection(userId) {
+  const { data, error } = await supabase.from('collection_items').select('card_id, lang, set_id, variant, qty, grade, added_at').eq('user_id', userId).order('added_at');
   if (error) throw error;
   return data;
 }
@@ -115,8 +115,8 @@ export async function getHistoryFor(ids, days = 90) {
 }
 
 // ---------- Carpetas (una por set e idioma) ----------
-export async function getBinders() {
-  const { data, error } = await supabase.from('binders').select('set_id, lang, created_at').order('created_at');
+export async function getBinders(userId) {
+  const { data, error } = await supabase.from('binders').select('set_id, lang, created_at').eq('user_id', userId).order('created_at');
   if (error) throw error;
   return data;
 }
@@ -132,12 +132,15 @@ export async function removeBinder(set_id, lang) {
 }
 
 // ---------- Comunidad ----------
-export async function getPosts() {
-  const { data, error } = await supabase
+export async function getPosts({ userId, userIds } = {}) {
+  let q = supabase
     .from('posts')
     .select('id, body, card_ids, tag, created_at, user_id, author:profiles(username, display_name), post_likes(user_id)')
     .order('created_at', { ascending: false })
     .limit(50);
+  if (userId) q = q.eq('user_id', userId);
+  if (userIds) q = q.in('user_id', userIds.length ? userIds : ['00000000-0000-0000-0000-000000000000']);
+  const { data, error } = await q;
   if (error) throw error;
   return data;
 }
@@ -157,12 +160,14 @@ export async function setLike(postId, liked) {
 }
 
 // ---------- Foro ----------
-export async function getThreads() {
-  const { data, error } = await supabase
+export async function getThreads({ userId } = {}) {
+  let q = supabase
     .from('threads')
     .select('id, category, title, body, solved, created_at, last_activity, user_id, author:profiles(username, display_name), replies(count), thread_votes(user_id)')
     .order('last_activity', { ascending: false })
     .limit(100);
+  if (userId) q = q.eq('user_id', userId);
+  const { data, error } = await q;
   if (error) throw error;
   return data;
 }
@@ -204,4 +209,54 @@ export function ago(iso, lang = 'es') {
   if (s < 3600) return rtf.format(-Math.round(s / 60), 'minute');
   if (s < 86400) return rtf.format(-Math.round(s / 3600), 'hour');
   return rtf.format(-Math.round(s / 86400), 'day');
+}
+
+// ---------- Perfiles públicos y seguir ----------
+export async function getProfileByUsername(username) {
+  const { data, error } = await supabase.from('profiles')
+    .select('id, username, display_name, bio, created_at, public_profile, show_collection, show_value')
+    .eq('username', username.toLowerCase()).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function getUserCollection(userId) {
+  const { data, error } = await supabase.from('collection_items').select('card_id, lang, set_id, variant, qty, grade, added_at').eq('user_id', userId).order('added_at');
+  if (error) throw error;
+  return data;
+}
+
+export const getUserBinders = (userId) => getBinders(userId);
+
+export async function getFollowCounts(userId) {
+  const [a, b] = await Promise.all([
+    supabase.from('follows').select('follower', { count: 'exact', head: true }).eq('followee', userId),
+    supabase.from('follows').select('followee', { count: 'exact', head: true }).eq('follower', userId),
+  ]);
+  return { followers: a.count ?? 0, following: b.count ?? 0 };
+}
+
+export async function getFollowingIds(userId) {
+  const { data, error } = await supabase.from('follows').select('followee').eq('follower', userId);
+  if (error) throw error;
+  return data.map((r) => r.followee);
+}
+
+export async function setFollow(followee, on) {
+  const q = on
+    ? supabase.from('follows').insert({ followee })
+    : supabase.from('follows').delete().eq('followee', followee);
+  const { error } = await q;
+  if (error && error.code !== '23505') throw error;
+}
+
+export async function getFollowList(userId, kind) {
+  // kind: 'followers' (quién le sigue) o 'following' (a quién sigue)
+  const col = kind === 'followers' ? 'follower' : 'followee';
+  const key = kind === 'followers' ? 'followee' : 'follower';
+  const { data, error } = await supabase.from('follows')
+    .select(`${col}, who:profiles!follows_${col}_fkey(username, display_name)`)
+    .eq(key, userId).order('created_at', { ascending: false }).limit(200);
+  if (error) throw error;
+  return data.map((r) => r.who).filter(Boolean);
 }
