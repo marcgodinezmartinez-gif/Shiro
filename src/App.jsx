@@ -11,12 +11,15 @@ import { T, L, LOCALE } from './i18n.js';
 import { Avatar, Button, HoloCard, Icon, Logo, Wordmark, Sheet, eur, reduced } from './ui.jsx';
 import { Community, Forum, News, Profile, SEED_POSTS } from './pages.jsx';
 import { setLangGlobal, LANG } from './i18n.js';
-import { supabase, getProfile, updateProfile, getCollection, addCards, setCopies, getPriceHistory, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, getFollowingIds, deletePost, exportMyData, deleteMyAccount, signOut, ago } from './lib/supabase.js';
+import { supabase, getProfile, updateProfile, getCollection, addCards, setCopies, getPriceHistory, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, getFollowingIds, getWishlist, setWish, setForTrade, getNotifications, markNotificationsRead, unreadMessages, deletePost, exportMyData, deleteMyAccount, signOut, ago } from './lib/supabase.js';
 import { getCard, langName, langTag, VARIANTS, variantPrice } from './lib/tcgdex.js';
 import { BinderView, NewBinderSheet, Shelf } from './binders.jsx';
 import { Explore, SetPage } from './explore.jsx';
 import { CollectionStats } from './stats.jsx';
 import { PublicProfile } from './profile.jsx';
+import { Trades } from './trades.jsx';
+import { Messages } from './messages.jsx';
+import { BellButton, NotificationsSheet } from './notifications.jsx';
 import { Scanner, FREE_SCANS, scansUsed } from './scanner.jsx';
 import { AccountMenu, BottomBar, CookieBar, Footer, GuidePage, GuidesList, Landing, LegalPage, Onboarding, ProPage, Settings, Shops } from './screens.jsx';
 
@@ -34,13 +37,14 @@ const START = [
 ];
 const DEMO = card('meowth', 'Meowth', '092/103', 'Holo', 0.4, null, null, null);
 // Copias por variante, total de copias y valor
-const withCopies = (c, copies) => {
+const withCopies = (c, copies, trade = c.trade ?? {}) => {
   const count = Object.values(copies).reduce((a, n) => a + n, 0);
   const worth = Object.entries(copies).reduce((a, [v, n]) => a + (variantPrice(c, v) ?? 0) * n, 0);
-  return { ...c, copies, count, worth };
+  const t = Object.fromEntries(Object.entries(trade).filter(([v, on]) => on && copies[v]));
+  return { ...c, copies, count, worth, trade: t, forTrade: Object.keys(t).length > 0 };
 };
 const _eur = (n) => n == null ? '—' : n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: n < 10 ? 2 : 0, maximumFractionDigits: n < 10 ? 2 : 0 });
-const SECTIONS_IN = [['carpeta', 'Carpeta'], ['explorar', 'Explorar'], ['comunidad', 'Comunidad'], ['noticias', 'Noticias'], ['foro', 'Foro'], ['guias', 'Guías'], ['tiendas', 'Tiendas']];
+const SECTIONS_IN = [['carpeta', 'Carpeta'], ['explorar', 'Explorar'], ['intercambios', 'Intercambios'], ['comunidad', 'Comunidad'], ['foro', 'Foro'], ['noticias', 'Noticias'], ['guias', 'Guías']];
 const SECTIONS_OUT = [['inicio', 'Inicio'], ['explorar', 'Explorar'], ['noticias', 'Noticias'], ['guias', 'Guías'], ['foro', 'Foro'], ['pro', 'Pro']];
 
 function Nav({ value, onChange, sections }) {
@@ -117,7 +121,7 @@ function PriceHistory({ c }) {
   );
 }
 
-function Copies({ c, onChange }) {
+function Copies({ c, onChange, onTrade }) {
   const vs = c.variants?.length ? c.variants : ['normal'];
   return (
     <div className="copies">
@@ -128,7 +132,13 @@ function Copies({ c, onChange }) {
         const price = variantPrice(c, v);
         return (
           <div className="copy-row" key={v}>
-            <span className="copy-name">{label}<small>{price != null ? eur(price) : '—'}</small></span>
+            <span className="copy-name">{label}<small>{price != null ? eur(price) : '—'}</small>
+              {n > 0 && onTrade && (
+                <button className={clsx('trade-toggle', c.trade?.[v] && 'is-on')} aria-pressed={!!c.trade?.[v]} onClick={() => onTrade(c, v, !c.trade?.[v])}>
+                  {c.trade?.[v] ? L('Para cambio', 'For trade') : L('Marcar para cambio', 'Mark for trade')}
+                </button>
+              )}
+            </span>
             <span className="stepper">
               <button aria-label={L(`Quitar una copia ${label}`, `Remove one ${label} copy`)} disabled={!n} onClick={() => onChange(c, v, n - 1)}>−</button>
               <b aria-live="polite">{n}</b>
@@ -141,7 +151,30 @@ function Copies({ c, onChange }) {
   );
 }
 
-function CardDetail({ c, onCopies, onExplore }) {
+function Wish({ c, wish, onWish }) {
+  const [price, setPrice] = useState(wish?.max_price ?? '');
+  useEffect(() => { setPrice(wish?.max_price ?? ''); }, [wish?.max_price, c.id]);
+  if (!c.tcg) return null;
+  if (!wish) {
+    return <Button variant="secondary" className="wish-btn" onClick={() => onWish(c, true)}><Icon.heart />{L('Añadir a mi lista de deseos', 'Add to my wishlist')}</Button>;
+  }
+  const save = () => {
+    const v = parseFloat(String(price).replace(',', '.'));
+    onWish(c, true, Number.isFinite(v) && v > 0 ? v : null);
+  };
+  return (
+    <div className="wish">
+      <div className="wish-head"><Icon.heart fill="currentColor" /><b>{L('En tu lista de deseos', 'On your wishlist')}</b><button className="text-btn" onClick={() => onWish(c, false)}>{L('Quitar', 'Remove')}</button></div>
+      <label className="wish-price">
+        <span>{L('Avísame si baja de', 'Tell me if it drops below')}</span>
+        <Input className="input" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} placeholder={c.raw ? String(Math.floor(c.raw)) : '10'} aria-label={L('Precio objetivo en euros', 'Target price in euros')} />
+        <span>€</span>
+      </label>
+    </div>
+  );
+}
+
+function CardDetail({ c, onCopies, onTrade, onExplore, wish, onWish }) {
   const g = c.grade;
   const graded = g >= 10 ? c.p10 : g >= 9 ? c.p9 : null;
   return (
@@ -162,7 +195,8 @@ function CardDetail({ c, onCopies, onExplore }) {
           </p>
         </div>
         <p className="footnote">{c.tcg ? L('Precio de tendencia en Cardmarket, en euros. Los precios graduados aún no están disponibles para esta carta.', 'Cardmarket trend price, in euros. Graded prices are not available for this card yet.') : T("Ventas de eBay del 11 de diciembre de 2026, en euros.")}</p>
-        {onCopies && <Copies c={c} onChange={onCopies} />}
+        {onCopies && <Copies c={c} onChange={onCopies} onTrade={onTrade} />}
+        {onWish && !(c.count > 0) && <Wish c={c} wish={wish} onWish={onWish} />}
         {c.tcg && <PriceHistory c={c} />}
         {c.tcg && onExplore && (c.dexId?.length > 0 || c.setId) && (
           <div className="detail-links">
@@ -274,14 +308,16 @@ export default function App() {
     const groups = new Map();
     rows.forEach((r) => {
       const k = `${r.card_id}|${r.lang ?? 'ja'}`;
-      if (!groups.has(k)) groups.set(k, { r, copies: {} });
+      if (!groups.has(k)) groups.set(k, { r, copies: {}, trade: {} });
       const g = groups.get(k);
-      g.copies[r.variant ?? 'normal'] = (g.copies[r.variant ?? 'normal'] ?? 0) + (r.qty ?? 1);
+      const v = r.variant ?? 'normal';
+      g.copies[v] = (g.copies[v] ?? 0) + (r.qty ?? 1);
+      if (r.for_trade) g.trade[v] = true;
     });
-    return Promise.all([...groups.values()].map(async ({ r, copies }) => {
+    return Promise.all([...groups.values()].map(async ({ r, copies, trade }) => {
       const l = r.lang ?? 'ja';
       const c = local(r.card_id) ?? (await getCard(r.card_id, l).catch(() => null));
-      return c && withCopies({ ...c, lang: l, setId: r.set_id ?? c.setId, grade: r.grade ?? c.grade }, copies);
+      return c && withCopies({ ...c, lang: l, setId: r.set_id ?? c.setId, grade: r.grade ?? c.grade }, copies, trade);
     })).then((list) => list.filter(Boolean));
   };
   const loadCollection = (uid = user?.id) => {
@@ -350,6 +386,44 @@ export default function App() {
     getFollowingIds(user.id).then(setFollowingIds).catch(() => {});
   }, [user?.id]);
   const [forumFocus, setForumFocus] = useState(null);
+  // Avisos y mensajes sin leer (se consultan cada minuto)
+  const [notifs, setNotifs] = useState(null);
+  const [notifsOpen, setNotifsOpen] = useState(false);
+  const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const [unreadMsgs, setUnreadMsgs] = useState(0);
+  const refreshUnread = () => {
+    if (!user) return;
+    getNotifications().then((n) => { setNotifs(n); setUnreadNotifs(n.filter((x) => !x.read_at).length); }).catch(() => {});
+    unreadMessages(user.id).then(setUnreadMsgs).catch(() => {});
+  };
+  useEffect(() => {
+    if (!user) { setNotifs(null); setUnreadNotifs(0); setUnreadMsgs(0); return; }
+    refreshUnread();
+    const t = setInterval(refreshUnread, 60000);
+    return () => clearInterval(t);
+  }, [user?.id]);
+  const openNotifs = () => {
+    setNotifsOpen(true);
+    refreshUnread();
+    if (unreadNotifs) markNotificationsRead().then(() => setUnreadNotifs(0)).catch(() => {});
+  };
+  const pickNotif = (n) => {
+    if (n.kind === 'price') openCard(n.card_id, n.lang);
+    else if (n.kind === 'reply') { setForumFocus(n.ref_id); go('foro'); }
+    else if (n.kind === 'comment') go('comunidad');
+    else if (n.actor?.username) openUser(n.actor.username);
+  };
+  // Escribir a alguien desde Intercambios, con un primer mensaje ya redactado
+  const [msgDraft, setMsgDraft] = useState('');
+  const messageUser = (userId, u, tienen = [], buscan = []) => {
+    const list = (cs) => cs.map((c) => `${c.name} (${c.set}, ${langTag(c.lang)})`).join(', ');
+    let t = L('¡Hola! Te escribo desde Shiro.', 'Hi! Writing from Shiro.');
+    if (tienen.length) t += ' ' + L(`Vi que tienes para cambio ${list(tienen)}.`, `I saw you have ${list(tienen)} for trade.`);
+    if (buscan.length) t += ' ' + L(`Yo tengo ${list(buscan)}, que tienes en tu lista de deseos.`, `I have ${list(buscan)}, which is on your wishlist.`);
+    if (tienen.length || buscan.length) t += ' ' + L('¿Te interesa un cambio?', 'Interested in a trade?');
+    setMsgDraft(t);
+    go(`mensajes:${userId}`);
+  };
   const openUser = (h) => { if (h) { setSelected(null); go(`u:${h}`); } };
   // Coleccionistas que han publicado hace poco (para descubrir gente)
   const people = [...new Map(dbPosts.filter((p) => p.handle && p.userId !== user?.id).map((p) => [p.handle, p])).values()].slice(0, 5);
@@ -397,6 +471,33 @@ export default function App() {
       toast(T("Meowth está en tu carpeta"), { action: { label: T("Ver carta"), onClick: () => setSelected(DEMO) } });
     }, 350);
   };
+  // Lista de deseos
+  const [wishlist, setWishlist] = useState([]);
+  useEffect(() => {
+    if (!user) { setWishlist([]); return; }
+    getWishlist(user.id).then(setWishlist).catch(() => {});
+  }, [user?.id]);
+  const wishFor = (c) => wishlist.find((w) => w.card_id === c.id && w.lang === (c.lang ?? LANG));
+  const changeWish = async (c, on, max_price) => {
+    if (!session) { setSelected(null); setTimeout(() => openAuth('signup'), 300); return; }
+    const l = c.lang ?? LANG;
+    const row = { card_id: c.id, lang: l, set_id: c.setId, max_price: max_price ?? null, created_at: new Date().toISOString() };
+    const prev = wishlist;
+    setWishlist((w) => [...w.filter((x) => !(x.card_id === c.id && x.lang === l)), ...(on ? [row] : [])]);
+    try {
+      await setWish(row, on);
+      if (on && max_price == null && !prev.some((x) => x.card_id === c.id && x.lang === l)) toast(L(`${c.name} está en tu lista de deseos`, `${c.name} is on your wishlist`));
+      if (on && max_price != null) toast(L(`Te avisaremos si baja de ${eur(max_price)}`, `We'll tell you if it drops below ${eur(max_price)}`));
+    } catch { setWishlist(prev); toast(L('No se pudo guardar', 'Could not save')); }
+  };
+  // Marcar una variante como disponible para cambio
+  const changeTrade = async (c, variant, on) => {
+    const prev = owned;
+    setOwned((o) => o.map((x) => (x.id === c.id && x.lang === c.lang ? withCopies(x, x.copies, { ...x.trade, [variant]: on }) : x)));
+    setSelected((s) => (s && s.id === c.id ? s : s));
+    try { await setForTrade({ card_id: c.id, lang: c.lang, variant }, on); }
+    catch { setOwned(prev); toast(L('No se pudo guardar', 'Could not save')); }
+  };
   // Cambia el número de copias de una variante (0 = quitarla)
   const changeCopies = async (c, variant, n) => {
     if (!session) {
@@ -425,6 +526,7 @@ export default function App() {
     }
     if (!cur && next) {
       setFresh(c.id);
+      if (wishFor({ ...c, lang: l })) changeWish({ ...c, lang: l }, false);
       toast(L(`${c.name} está en tu carpeta`, `${c.name} is in your binder`));
       if (c.setId && !c.setId.startsWith('local') && !binderRows.some((b) => b.set_id === c.setId && b.lang === l)) {
         addBinder(c.setId, l).then(() => setBinderRows((r) => [...r, { set_id: c.setId, lang: l, created_at: new Date().toISOString() }])).catch(() => {});
@@ -475,6 +577,7 @@ export default function App() {
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" /></svg>
             <span className="hide-xs">{T("Escanear")}</span>
           </Button>
+          <BellButton count={unreadNotifs + unreadMsgs} onClick={openNotifs} />
           <AccountMenu me={ME} go={go} onLogout={logout} active={['perfil', 'ajustes'].includes(tab)} />
           </>) : (<>
             <Button size="sm" variant="ghost" onClick={() => openAuth('login')} className="hide-xs">{T("Entrar")}</Button>
@@ -551,12 +654,19 @@ export default function App() {
 
         {tab === 'comunidad' && <Community me={ME} posts={posts} onPublish={publish} attachCard={featuredList[0]} onOpenCard={openCard} onOpenUser={openUser} followingIds={followingIds} people={people} />}
         {tab === 'noticias' && <News />}
+        {tab === 'intercambios' && (session
+          ? <Trades owned={owned} wishlist={wishlist} onOpen={setSelected} onMessage={messageUser} onOpenUser={openUser} go={go} />
+          : <section className="page"><div className="empty big"><b>{L('Entra para ver tus intercambios', 'Log in to see your trades')}</b><p>{L('Con una cuenta puedes guardar tu lista de deseos, marcar repetidas y encontrar con quién cambiar.', 'With an account you can keep a wishlist, mark duplicates and find people to trade with.')}</p><Button onClick={() => openAuth('signup')}>{T('Crear cuenta')}</Button></div></section>)}
+        {(tab === 'mensajes' || tab.startsWith('mensajes:')) && (session
+          ? <Messages myId={user.id} withId={tab.startsWith('mensajes:') ? tab.slice(9) : null} draft={msgDraft} onDraftUsed={() => setMsgDraft('')} onOpenUser={openUser} go={go} onUnreadChange={refreshUnread} />
+          : <section className="page"><div className="empty big"><b>{L('Entra para ver tus mensajes', 'Log in to see your messages')}</b><Button onClick={() => openAuth('login')}>{T('Entrar')}</Button></div></section>)}
         {tab === 'foro' && <Forum me={ME} uid={user?.id} onOpenUser={openUser} focusId={forumFocus} onFocused={() => setForumFocus(null)} />}
         {(tab.startsWith('u:') || (tab === 'perfil' && profile)) && (
           <PublicProfile key={tab} username={tab === 'perfil' ? profile.username : tab.slice(2)} myId={user?.id} session={session} hydrate={hydrate}
             followingIds={followingIds} onFollowChange={(id, on) => setFollowingIds((f) => (on ? [...f, id] : f.filter((x) => x !== id)))}
             toPost={toPost} onOpenCard={setSelected} onOpenMissing={(id, l) => openCard(id, l)} onOpenUser={openUser}
-            onOpenThread={(id) => { setForumFocus(id); go('foro'); }} onAuth={() => openAuth('signup')} go={go} />
+            onOpenThread={(id) => { setForumFocus(id); go('foro'); }} onAuth={() => openAuth('signup')} go={go}
+            onMessage={(id) => (session ? go(`mensajes:${id}`) : openAuth('signup'))} />
         )}
         {tab === 'inicio' && <Landing onSignup={() => openAuth('signup')} onLogin={() => openAuth('login')} onTryScan={openScan} onOpenGuide={(id) => go('guia:' + id)} />}
         {tab === 'guias' && <GuidesList onOpen={(id) => go('guia:' + id)} />}
@@ -584,9 +694,11 @@ export default function App() {
       <CookieBar open={cookies} go={go} onDone={(c) => { setCookies(false); try { localStorage.setItem('cookies', c); } catch {} toast(T(c === 'todas' ? 'Cookies aceptadas' : 'Solo cookies necesarias')); }} />
       <Onboarding open={signup} onOpenChange={setSignup} onFinish={finishSignup} startStep={onbStep} mode={authMode} />
 
+      <NotificationsSheet open={notifsOpen} onOpenChange={setNotifsOpen} items={notifs} unreadMessages={unreadMsgs} onPick={pickNotif} go={go} />
       <NewBinderSheet open={newBinder} onOpenChange={setNewBinder} onCreate={createBinder} defaultLang={lang === 'en' ? 'en' : 'es'} />
       <Sheet wide open={!!selected} onOpenChange={(o) => { if (!o) setSelected(null); }}>
-        <CardDetail c={withOwned(selected ?? lastSel.current)} onCopies={changeCopies} onExplore={(q) => { setSelected(null); q.setId ? openSet(q.setId, (selected ?? lastSel.current).lang) : openPokemon(q); }} />
+        <CardDetail c={withOwned(selected ?? lastSel.current)} onCopies={changeCopies} onTrade={changeTrade}
+          wish={wishFor(selected ?? lastSel.current)} onWish={changeWish} onExplore={(q) => { setSelected(null); q.setId ? openSet(q.setId, (selected ?? lastSel.current).lang) : openPokemon(q); }} />
       </Sheet>
       <Sheet open={scanOpen} onOpenChange={setScanOpen}>
         <Scanner key={scanKey} lang={lang} onClose={() => setScanOpen(false)}

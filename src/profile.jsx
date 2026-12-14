@@ -8,7 +8,7 @@ import { BinderView, Shelf } from './binders.jsx';
 import { Post } from './pages.jsx';
 import { LANG } from './i18n.js';
 
-export function PublicProfile({ username, myId, session, hydrate, followingIds, onFollowChange, toPost, onOpenCard, onOpenMissing, onOpenUser, onOpenThread, onAuth, go }) {
+export function PublicProfile({ username, myId, session, hydrate, followingIds, onFollowChange, toPost, onOpenCard, onOpenMissing, onOpenUser, onOpenThread, onAuth, go, onMessage }) {
   const [prof, setProf] = useState(null);
   const [state, setState] = useState('loading');
   const [cards, setCards] = useState([]);
@@ -102,7 +102,12 @@ export function PublicProfile({ username, myId, session, hydrate, followingIds, 
         </div>
         {isMe
           ? <Button variant="secondary" onClick={() => go('ajustes')}>{T('Editar perfil')}</Button>
-          : <Button variant={iFollow ? 'secondary' : 'primary'} onClick={follow} disabled={busy} aria-pressed={!!iFollow}>{iFollow ? L('Siguiendo', 'Following') : L('Seguir', 'Follow')}</Button>}
+          : (
+            <div className="row-gap">
+              <Button variant={iFollow ? 'secondary' : 'primary'} onClick={follow} disabled={busy} aria-pressed={!!iFollow}>{iFollow ? L('Siguiendo', 'Following') : L('Seguir', 'Follow')}</Button>
+              <Button variant="secondary" onClick={() => onMessage(prof.id)}>{L('Mensaje', 'Message')}</Button>
+            </div>
+          )}
       </div>
 
       <dl className="profile-stats">

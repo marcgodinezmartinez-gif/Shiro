@@ -546,9 +546,8 @@ export function Settings({ me, profile, go, onLogout, lang, setLang, onSaveProfi
       </div>
       <div className="settings-group">
         <h2>{T("Avisos")}</h2>
-        <Toggle label="Cambios de precio" desc="Cuando una carta tuya sube o baja más de un 10 %." defaultChecked />
-        <Toggle label="Respuestas en el foro" desc="Cuando alguien responde a tus temas." defaultChecked />
-        <Toggle label="Eventos en tiendas cerca" desc="Torneos y prereleases en tu zona." />
+        <Toggle label={L('Bajadas de precio', 'Price drops')} desc={L('Cuando una carta de tu lista de deseos baja del precio que pusiste.', 'When a card on your wishlist drops below the price you set.')} checked={profile?.notify_price ?? true} onChange={(v) => onSaveProfile({ notify_price: v })} disabled={!profile} />
+        <Toggle label={L('Comentarios, respuestas y seguidores', 'Comments, replies and followers')} desc={L('Cuando alguien comenta tus publicaciones, responde a tus temas o te sigue.', 'When someone comments on your posts, replies to your topics or follows you.')} checked={profile?.notify_social ?? true} onChange={(v) => onSaveProfile({ notify_social: v })} disabled={!profile} />
       </div>
       <div className="settings-group">
         <h2>{T("Suscripción")}</h2>
@@ -752,6 +751,7 @@ export function AccountMenu({ me, go, onLogout, active }) {
           <Menu.Popup className="menu">
             <div className="menu-head"><Avatar name={me.name} size={36} /><span><b>{me.name}</b><span>@{me.handle}</span></span></div>
             <Menu.Item className="menu-item" onClick={() => go('perfil')}>{T("Mi perfil")}</Menu.Item>
+            <Menu.Item className="menu-item" onClick={() => go('mensajes')}>{L('Mensajes', 'Messages')}</Menu.Item>
             <Menu.Item className="menu-item" onClick={() => go('ajustes')}>{T("Ajustes")}</Menu.Item>
             <Menu.Item className="menu-item" onClick={() => go('pro')}>{T("Pasar a Pro")}</Menu.Item>
             <Menu.Separator className="menu-sep" />
@@ -774,7 +774,7 @@ const BarIcon = ({ k }) => (k === 'card' ? <Logo size={24} small /> : {
 
 export function BottomBar({ tab, go, onScan }) {
   const [more, setMore] = useState(false);
-  const inMore = ['noticias', 'guias', 'tiendas', 'cartas', 'explorar', 'pro', 'ajustes', 'perfil'].includes(tab) || tab.startsWith('guia:');
+  const inMore = ['noticias', 'guias', 'tiendas', 'cartas', 'explorar', 'intercambios', 'mensajes', 'pro', 'ajustes', 'perfil'].includes(tab) || tab.startsWith('guia:') || tab.startsWith('mensajes') || tab.startsWith('u:');
   return (
     <>
       <nav className="bottombar" aria-label={T("Navegación")}>
@@ -785,7 +785,7 @@ export function BottomBar({ tab, go, onScan }) {
       <Sheet open={more} onOpenChange={setMore}>
         <Drawer.Title className="d-title">{T("Más")}</Drawer.Title>
         <div className="more-grid">
-          {[['perfil', 'Mi perfil'], ['noticias', 'Noticias'], ['guias', 'Guías'], ['explorar', 'Explorar'], ['tiendas', 'Tiendas'], ['pro', 'Pro'], ['ajustes', 'Ajustes']].map(([k, l]) => (
+          {[['perfil', 'Mi perfil'], ['intercambios', L('Intercambios', 'Trades')], ['mensajes', L('Mensajes', 'Messages')], ['noticias', 'Noticias'], ['guias', 'Guías'], ['explorar', 'Explorar'], ['tiendas', 'Tiendas'], ['pro', 'Pro'], ['ajustes', 'Ajustes']].map(([k, l]) => (
             <button key={k} className="more-item" onClick={() => { setMore(false); go(k); }}>{T(l)}<span aria-hidden="true">›</span></button>
           ))}
         </div>

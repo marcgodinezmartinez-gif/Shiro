@@ -50,7 +50,7 @@ export async function updateProfile(userId, patch) {
 
 // ---------- Colección ----------
 export async function getCollection(userId) {
-  const { data, error } = await supabase.from('collection_items').select('card_id, lang, set_id, variant, qty, grade, added_at').eq('user_id', userId).order('added_at');
+  const { data, error } = await supabase.from('collection_items').select('card_id, lang, set_id, variant, qty, grade, for_trade, added_at').eq('user_id', userId).order('added_at');
   if (error) throw error;
   return data;
 }
@@ -221,7 +221,7 @@ export async function getProfileByUsername(username) {
 }
 
 export async function getUserCollection(userId) {
-  const { data, error } = await supabase.from('collection_items').select('card_id, lang, set_id, variant, qty, grade, added_at').eq('user_id', userId).order('added_at');
+  const { data, error } = await supabase.from('collection_items').select('card_id, lang, set_id, variant, qty, grade, for_trade, added_at').eq('user_id', userId).order('added_at');
   if (error) throw error;
   return data;
 }
@@ -311,4 +311,91 @@ export async function deleteMyAccount(userId) {
   const { error } = await supabase.rpc('delete_my_account');
   if (error) throw error;
   await supabase.auth.signOut();
+}
+
+// ---------- Lista de deseos e intercambios ----------
+export async function getWishlist(userId) {
+  const { data, error } = await supabase.from('wishlist').select('card_id, lang, set_id, max_price, created_at').eq('user_id', userId).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+
+export async function setWish({ card_id, lang, set_id, max_price }, on) {
+  if (!on) {
+    const { error } = await supabase.from('wishlist').delete().eq('card_id', card_id).eq('lang', lang);
+    if (error) throw error;
+    return;
+  }
+  const { error } = await supabase.from('wishlist').upsert({ card_id, lang, set_id, max_price: max_price ?? null }, { onConflict: 'user_id,card_id,lang' });
+  if (error) throw error;
+}
+
+export async function setForTrade({ card_id, lang, variant }, on) {
+  const { error } = await supabase.from('collection_items').update({ for_trade: on }).eq('card_id', card_id).eq('lang', lang).eq('variant', variant);
+  if (error) throw error;
+}
+
+export async function getTradeMatches() {
+  const { data, error } = await supabase.rpc('trade_matches');
+  if (error) throw error;
+  return data;
+}
+
+// ---------- Mensajes privados ----------
+export async function getConversations(myId) {
+  const { data, error } = await supabase.from('messages')
+    .select('id, sender, recipient, body, created_at, read_at, s:profiles!messages_sender_fkey(username, display_name), r:profiles!messages_recipient_fkey(username, display_name)')
+    .order('created_at', { ascending: false }).limit(500);
+  if (error) throw error;
+  const map = new Map();
+  data.forEach((m) => {
+    const otherId = m.sender === myId ? m.recipient : m.sender;
+    const other = m.sender === myId ? m.r : m.s;
+    if (!map.has(otherId)) map.set(otherId, { id: otherId, ...other, last: m, unread: 0 });
+    if (m.recipient === myId && !m.read_at) map.get(otherId).unread++;
+  });
+  return [...map.values()];
+}
+
+export async function getMessagesWith(otherId) {
+  const { data, error } = await supabase.from('messages')
+    .select('id, sender, recipient, body, card_ids, created_at, read_at')
+    .or(`sender.eq.${otherId},recipient.eq.${otherId}`)
+    .order('created_at').limit(500);
+  if (error) throw error;
+  return data;
+}
+
+export async function sendMessage(recipient, body, card_ids = []) {
+  const { data, error } = await supabase.from('messages').insert({ recipient, body, card_ids }).select('id, sender, recipient, body, card_ids, created_at, read_at').single();
+  if (error) throw error;
+  return data;
+}
+
+export async function markRead(otherId, myId) {
+  await supabase.from('messages').update({ read_at: new Date().toISOString() }).eq('sender', otherId).eq('recipient', myId).is('read_at', null);
+}
+
+export async function unreadMessages(myId) {
+  const { count } = await supabase.from('messages').select('id', { count: 'exact', head: true }).eq('recipient', myId).is('read_at', null);
+  return count ?? 0;
+}
+
+// ---------- Avisos ----------
+export async function getNotifications() {
+  const { data, error } = await supabase.from('notifications')
+    .select('id, kind, card_id, lang, ref_id, data, created_at, read_at, actor:profiles!notifications_actor_fkey(username, display_name)')
+    .order('created_at', { ascending: false }).limit(50);
+  if (error) throw error;
+  return data;
+}
+
+export async function markNotificationsRead() {
+  await supabase.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null);
+}
+
+export async function getProfileById(id) {
+  const { data, error } = await supabase.from('profiles').select('id, username, display_name').eq('id', id).maybeSingle();
+  if (error) throw error;
+  return data;
 }

@@ -92,6 +92,11 @@ async function main() {
     if (!res.ok) { console.error('Error al guardar:', res.status, await res.text()); process.exit(1); }
   }
   console.log(`Guardados ${rows.length} precios.`);
+
+  // 5) Avisos de bajada de precio para las listas de deseos
+  const al = await fetch(`${SUPA}/rest/v1/rpc/generate_price_alerts`, { method: 'POST', headers: supaHeaders, body: '{}' });
+  if (al.ok) console.log(`Avisos de precio creados: ${await al.text()}`);
+  else console.warn('No se pudieron crear los avisos de precio:', al.status, await al.text());
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });
