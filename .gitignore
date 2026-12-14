@@ -3,3 +3,5 @@ dist
 .DS_Store
 *.log
 .env*
+public/sitemap.xml
+public/robots.txt

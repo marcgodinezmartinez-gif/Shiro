@@ -17,13 +17,14 @@ import { BinderView, NewBinderSheet, Shelf } from './binders.jsx';
 import { Explore, SetPage } from './explore.jsx';
 import { CollectionStats } from './stats.jsx';
 import { PublicProfile } from './profile.jsx';
+import { pageMeta, pathToTab, tabToPath } from './routes.js';
 import { Trades } from './trades.jsx';
 import { Messages } from './messages.jsx';
 import { BellButton, NotificationsSheet } from './notifications.jsx';
 import { Scanner, FREE_SCANS, scansUsed } from './scanner.jsx';
 import { AccountMenu, BottomBar, CookieBar, Footer, GuidePage, GuidesList, Landing, LegalPage, Onboarding, ProPage, Settings, Shops } from './screens.jsx';
 
-const card = (id, name, num, rarity, raw, p9, p10, grade, pika) => ({ id, name, num, rarity, raw, p9, p10, grade, pika, src: `./img/${id}.jpg`, lang: 'ja', setId: 'local-30th' });
+const card = (id, name, num, rarity, raw, p9, p10, grade, pika) => ({ id, name, num, rarity, raw, p9, p10, grade, pika, src: `/img/${id}.jpg`, lang: 'ja', setId: 'local-30th' });
 const START = [
   card('zorua', 'Zorua de Hisui', '122/103', 'Art Rare', 4.3, 14, 47, 9),
   card('pikaex', 'Pikachu ex', '048/103', 'Double Rare', 3.9, 14, 47, 8),
@@ -229,19 +230,20 @@ function PikaTracker({ owned, onOpen }) {
 }
 
 export default function App() {
-  // La pestaña vive en la URL (#/set:sv03.5:es) para poder compartir y volver atrás
-  const fromHash = () => { try { return decodeURIComponent(location.hash.replace(/^#\/?/, '')) || 'inicio'; } catch { return 'inicio'; } };
-  const [tab, setTabState] = useState(fromHash);
+  // La pestaña vive en la URL (/set/sv03.5/es, /u/marc…) para poder compartir, volver atrás y que Google la indexe
+  const [tab, setTabState] = useState(pathToTab);
   const setTab = (t) => {
     setTabState((cur) => {
       const next = typeof t === 'function' ? t(cur) : t;
-      const h = next === 'inicio' ? '' : '#/' + next;
-      if (location.hash !== h) history.pushState(null, '', h || location.pathname + location.search);
+      const path = tabToPath(next);
+      if (location.pathname !== path || location.hash) history.pushState(null, '', path + location.search);
       return next;
     });
   };
   useEffect(() => {
-    const on = () => setTabState(fromHash());
+    // Convierte enlaces antiguos con # a la dirección limpia
+    if (location.hash.startsWith('#/')) history.replaceState(null, '', tabToPath(pathToTab()) + location.search);
+    const on = () => setTabState(pathToTab());
     window.addEventListener('popstate', on);
     return () => window.removeEventListener('popstate', on);
   }, []);
@@ -257,6 +259,14 @@ export default function App() {
   const [lang, setLangState] = useState(LANG);
   const setLang = (l) => { setLangGlobal(l); setLangState(l); };
   useEffect(() => { document.documentElement.lang = lang; }, []);
+  useEffect(() => {
+    const m = pageMeta(tab, L);
+    document.title = m.title;
+    document.querySelector('meta[name="description"]')?.setAttribute('content', m.desc);
+    let canon = document.querySelector('link[rel="canonical"]');
+    if (!canon) { canon = document.createElement('link'); canon.rel = 'canonical'; document.head.appendChild(canon); }
+    canon.href = location.origin + tabToPath(tab);
+  }, [tab, lang]);
   const [owned, setOwned] = useState([]);
   const [fresh, setFresh] = useState(null);
   const [query, setQuery] = useState('');

@@ -18,7 +18,7 @@ const button = cva('btn', {
 export const Button = ({ variant, size, className, ...p }) => <button type="button" className={clsx(button({ variant, size }), className)} {...p} />;
 
 export const eur = (n) => n == null ? '—' : n.toLocaleString(LOCALE(), { style: 'currency', currency: 'EUR', minimumFractionDigits: n < 10 ? 2 : 0, maximumFractionDigits: n < 10 ? 2 : 0 });
-export const img = (id) => `./img/${id}.jpg`;
+export const img = (id) => `/img/${id}.jpg`;
 
 /* Carta con brillo holográfico que sigue al dedo o al ratón */
 export function HoloCard({ c, className, tilt = 14, intro = false }) {
