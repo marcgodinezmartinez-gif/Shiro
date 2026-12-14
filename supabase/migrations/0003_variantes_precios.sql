@@ -45,3 +45,7 @@ as $$
 $$;
 revoke all on function public.tracked_card_ids() from public, anon, authenticated;
 grant execute on function public.tracked_card_ids() to service_role;
+
+-- Permisos: la tarea diaria escribe con la clave de servicio; la web solo lee.
+grant select, insert, update on public.card_prices to service_role;
+grant select on public.card_prices, public.card_prices_latest to anon, authenticated;
