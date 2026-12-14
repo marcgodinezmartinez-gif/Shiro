@@ -629,3 +629,11 @@ textarea::placeholder{color:var(--dim)}
 .sent{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:20px;padding:18px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid var(--line)}.sent p{margin:0 0 6px;color:var(--muted)}
 .empty-title{font-size:clamp(36px,5vw,56px);line-height:1.05;letter-spacing:-.04em;margin:10px 0 16px}
 .ghost-stage{width:min(300px,70vw);aspect-ratio:63/88;border-radius:4.6%/3.3%;border:1.5px dashed rgba(255,255,255,.18);display:grid;place-items:center;color:rgba(255,255,255,.35)}
+
+/* Catálogo TCGdex */
+.result-count{color:var(--dim);font-size:13px;margin:4px 0 12px}
+.grid.is-stale{opacity:.55;transition:opacity .2s}
+.ghost-card.is-loading{border-style:solid;border-color:transparent;background:linear-gradient(100deg,rgba(255,255,255,.03) 30%,rgba(255,255,255,.08) 50%,rgba(255,255,255,.03) 70%) 0 0/300% 100%;animation:shimmer 1.4s linear infinite}
+@keyframes shimmer{to{background-position:-150% 0}}
+@media (prefers-reduced-motion:reduce){.ghost-card.is-loading{animation:none}}
+.detail-info > .btn:last-child{margin-top:16px;width:100%}

@@ -55,7 +55,7 @@ export function HoloCard({ c, className, tilt = 14, intro = false }) {
   }, [intro, c.id]);
   return (
     <div ref={ref} className={clsx('holo', className)} onPointerMove={move} onPointerLeave={leave} onPointerCancel={leave}>
-      <img src={c.src} alt={c.name} draggable="false" />
+      <img src={c.src} alt={c.name} draggable="false" decoding="async" />
       <span className="holo-shine" />
       <span className="holo-glare" />
     </div>

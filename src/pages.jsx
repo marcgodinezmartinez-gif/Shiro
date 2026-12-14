@@ -10,6 +10,7 @@ import { T, L, LOCALE } from './i18n.js';
 import { Avatar, Button, EASE, HoloCard, Icon, Sheet, eur, img } from './ui.jsx';
 import { Input } from '@base-ui/react/input';
 import { getThreads, getReplies, createReply, createThread, setVote, ago } from './lib/supabase.js';
+import { getCard } from './lib/tcgdex.js';
 import { LANG } from './i18n.js';
 
 /* ---------- Comunidad ---------- */
@@ -39,7 +40,7 @@ function Post({ p, onOpenCard }) {
         <div className={clsx('post-cards', p.cards.length > 1 && 'is-multi')}>
           {p.cards.map((id) => (
             <button key={id} className="post-card" onClick={() => onOpenCard?.(id)} aria-label={T("Ver carta")}>
-              <HoloCard c={{ id, name: '', src: img(id) }} tilt={10} />
+              <PostCardArt id={id} />
             </button>
           ))}
         </div>
@@ -53,6 +54,14 @@ function Post({ p, onOpenCard }) {
       </footer>
     </motion.article>
   );
+}
+
+// Cartas del set de ejemplo usan imagen local; el resto (ids de TCGdex, con guion) se buscan en el catálogo.
+function PostCardArt({ id }) {
+  const local = !id.includes('-');
+  const [c, setC] = useState(local ? { id, name: '', src: img(id) } : null);
+  useEffect(() => { if (!local) getCard(id, LANG).then((x) => x && setC(x)).catch(() => {}); }, [id]);
+  return c ? <HoloCard c={c} tilt={10} /> : <div className="ghost-card is-loading" />;
 }
 
 export function Community({ me, posts, onPublish, attachCard, onOpenCard }) {

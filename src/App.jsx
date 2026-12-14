@@ -13,6 +13,7 @@ import { Community, Forum, News, Profile, SEED_POSTS } from './pages.jsx';
 import { setLangGlobal, LANG } from './i18n.js';
 import { CollectionBody } from './binder.jsx';
 import { supabase, getProfile, updateProfile, getCollection, addCards, getPosts, createPost, setLike, signOut, ago } from './lib/supabase.js';
+import { getCard } from './lib/tcgdex.js';
 import { AccountMenu, BottomBar, CardSearch, CookieBar, Footer, GuidePage, GuidesList, Landing, LegalPage, Onboarding, ProPage, Settings, Shops } from './screens.jsx';
 
 const card = (id, name, num, rarity, raw, p9, p10, grade, pika) => ({ id, name, num, rarity, raw, p9, p10, grade, pika, src: `./img/${id}.jpg` });
@@ -62,7 +63,7 @@ function Ladder({ c }) {
   );
 }
 
-function CardDetail({ c }) {
+function CardDetail({ c, onAdd }) {
   const g = c.grade;
   const graded = g >= 10 ? c.p10 : g >= 9 ? c.p9 : null;
   return (
@@ -71,7 +72,7 @@ function CardDetail({ c }) {
       <div className="detail-info">
         <span className="pill">{T(c.rarity)}</span>
         <Drawer.Title className="d-title">{T(c.name)}</Drawer.Title>
-        <Drawer.Description className="d-desc">30th Celebration, {c.num}. {L('Japonés.', 'Japanese.')}</Drawer.Description>
+        <Drawer.Description className="d-desc">{c.tcg ? `${c.set}, ${c.num}.` : <>30th Celebration, {c.num}. {L('Japonés.', 'Japanese.')}</>}</Drawer.Description>
         <Ladder c={c} />
         <div className="grade">
           <div className="grade-num">{g ?? '?'}</div>
@@ -82,7 +83,8 @@ function CardDetail({ c }) {
               : <>{L(`Con un ${g} se vende casi al precio sin graduar.`, `At a ${g} it sells for about the ungraded price.`)} <strong>{T("Guárdala en un toploader.")}</strong></>}</>}
           </p>
         </div>
-        <p className="footnote">{T("Ventas de eBay del 11 de diciembre de 2026, en euros.")}</p>
+        <p className="footnote">{c.tcg ? L('Precio de tendencia en Cardmarket, en euros. Los precios graduados aún no están disponibles para esta carta.', 'Cardmarket trend price, in euros. Graded prices are not available for this card yet.') : T("Ventas de eBay del 11 de diciembre de 2026, en euros.")}</p>
+        {onAdd && <Button size="lg" onClick={() => onAdd(c)}>{L('Añadir a mi carpeta', 'Add to my binder')}</Button>}
       </div>
     </div>
   );
@@ -194,8 +196,13 @@ export default function App() {
   const [dbPosts, setDbPosts] = useState([]);
   const [scansLeft, setScansLeft] = useState(10);
   const all = [...START, DEMO];
-  const byId = (id) => all.find((c) => c.id === id);
-  const openCard = (id) => setSelected(byId(id) ?? null);
+  const ownedRef = useRef(owned); ownedRef.current = owned;
+  const byId = (id) => all.find((c) => c.id === id) ?? ownedRef.current.find((c) => c.id === id);
+  const resolve = async (id) => byId(id) ?? (await getCard(id, LANG).catch(() => null));
+  const openCard = async (id) => {
+    const c = await resolve(id);
+    if (c) setSelected(c); else toast(L('No se pudo abrir la carta', 'Could not open the card'));
+  };
   const go = (t) => { setTab(t); window.scrollTo({ top: 0, behavior: 'auto' }); };
   const ME = { name: profile?.display_name || profile?.username || 'Coleccionista', handle: profile?.username || '', email: user?.email };
 
@@ -207,7 +214,8 @@ export default function App() {
   }, []);
 
   const loadCollection = () => getCollection()
-    .then((rows) => setOwned(rows.map((r) => { const c = byId(r.card_id); return c && { ...c, grade: r.grade ?? c.grade }; }).filter(Boolean)))
+    .then((rows) => Promise.all(rows.map(async (r) => { const c = await resolve(r.card_id); return c && { ...c, grade: r.grade ?? c.grade }; })))
+    .then((list) => setOwned(list.filter(Boolean)))
     .catch(() => toast(L('No se pudo cargar tu carpeta', 'Could not load your binder')));
 
   useEffect(() => {
@@ -236,8 +244,8 @@ export default function App() {
     catch { toast(L('No se pudo publicar', 'Could not post')); return false; }
   };
 
-  const total = owned.reduce((a, c) => a + c.raw, 0);
-  const best = owned.reduce((a, c) => a + (c.p10 ?? c.raw), 0);
+  const total = owned.reduce((a, c) => a + (c.raw ?? 0), 0);
+  const best = owned.reduce((a, c) => a + (c.p10 ?? c.raw ?? 0), 0);
 
   const openScan = () => { setScanKey((k) => k + 1); setScanOpen(true); };
   const openAuth = (mode) => { setAuthMode(mode); setOnbStep(0); setSignup(true); };
@@ -272,6 +280,20 @@ export default function App() {
       gridRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
       toast(T("Meowth está en tu carpeta"), { action: { label: T("Ver carta"), onClick: () => setSelected(DEMO) } });
     }, 350);
+  };
+  const addCard = async (c) => {
+    if (!session) {
+      setSelected(null);
+      setTimeout(() => openAuth('signup'), 300);
+      toast(L('Crea tu cuenta para guardar cartas', 'Create an account to save cards'), { description: T("Es gratis y tardas un minuto.") });
+      return;
+    }
+    if (owned.some((o) => o.id === c.id)) { toast(L(`${c.name} ya está en tu carpeta`, `${c.name} is already in your binder`)); return; }
+    try { await addCards([{ card_id: c.id }]); } catch { toast(L('No se pudo guardar la carta', 'Could not save the card')); return; }
+    setOwned((o) => [...o, c]);
+    setFresh(c.id);
+    setSelected(null);
+    toast(L(`${c.name} está en tu carpeta`, `${c.name} is in your binder`), { action: { label: T("Ver carta"), onClick: () => setSelected(c) } });
   };
   const importSample = async () => {
     try { await addCards(START.map((c) => ({ card_id: c.id, grade: c.grade }))); await loadCollection(); toast(L('Cartas de ejemplo añadidas', 'Sample cards added')); }
@@ -323,7 +345,8 @@ export default function App() {
               <p className="hero-sub">{L('Escanea tu primera carta y empieza a ver lo que vale tu colección.', 'Scan your first card and start seeing what your collection is worth.')}</p>
               <div className="hero-actions">
                 <Button size="lg" onClick={openScan}>{T("Escanear una carta")}</Button>
-                <Button size="lg" variant="secondary" onClick={importSample}>{L('Añadir cartas de ejemplo', 'Add sample cards')}</Button>
+                <Button size="lg" variant="secondary" onClick={() => go('cartas')}>{L('Buscar una carta', 'Find a card')}</Button>
+                <Button size="lg" variant="ghost" onClick={importSample}>{L('Añadir cartas de ejemplo', 'Add sample cards')}</Button>
               </div>
             </div>
             <div className="hero-stage"><div className="ghost-stage" aria-hidden="true"><Logo size={72} /></div></div>
@@ -335,7 +358,7 @@ export default function App() {
               <div className="hero-copy">
                 <p className="eyebrow">{T("Tu carpeta vale")}</p>
                 <div className="big-value"><NumberFlow value={Math.round(total * 100) / 100} locales={LOCALE()} format={{ style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 }} /></div>
-                <p className="hero-sub">{L(`${owned.length} cartas de 30th Celebration. Si todas sacaran un PSA 10, serían unos ${eur(Math.round(best))}.`, `${owned.length} cards from 30th Celebration. If they all got a PSA 10, they'd be worth about ${eur(Math.round(best))}.`)}</p>
+                <p className="hero-sub">{L(`${owned.length} cartas en tu carpeta. Si todas sacaran un PSA 10, serían unos ${eur(Math.round(best))}.`, `${owned.length} cards in your binder. If they all got a PSA 10, they'd be worth about ${eur(Math.round(best))}.`)}</p>
                 <div className="hero-actions">
                   <Button size="lg" onClick={openScan}>{T("Escanear una carta")}</Button>
                   <Button size="lg" variant="secondary" onClick={() => gridRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' })}>{T("Ver colección")}</Button>
@@ -375,7 +398,7 @@ export default function App() {
         {tab.startsWith('guia:') && <GuidePage id={tab.slice(5)} go={go} onOpenGuide={(id) => go('guia:' + id)} />}
         {tab.startsWith('legal:') && <LegalPage doc={tab.slice(6)} />}
         {tab === 'tiendas' && <Shops />}
-        {tab === 'cartas' && <CardSearch owned={owned} query={query} setQuery={setQuery} onOpenCard={openCard} />}
+        {tab === 'cartas' && <CardSearch owned={owned} query={query} setQuery={setQuery} onOpenCard={openCard} lang={lang} />}
         {tab === 'pro' && <ProPage />}
         {tab === 'ajustes' && <Settings key={profile?.username} me={ME} go={go} onLogout={logout} lang={lang} setLang={setLang} onSaveProfile={saveProfile} />}
         {tab === 'perfil' && <Profile me={ME} owned={owned} posts={posts} scansLeft={scansLeft} onOpenCard={openCard} go={go} />}
@@ -388,7 +411,7 @@ export default function App() {
       <Onboarding open={signup} onOpenChange={setSignup} onFinish={finishSignup} startStep={onbStep} mode={authMode} />
 
       <Sheet wide open={!!selected} onOpenChange={(o) => { if (!o) setSelected(null); }}>
-        <CardDetail c={selected ?? lastSel.current} />
+        <CardDetail c={selected ?? lastSel.current} onAdd={(selected ?? lastSel.current).tcg && !owned.some((o) => o.id === (selected ?? lastSel.current).id) ? addCard : null} />
       </Sheet>
       <Sheet open={scanOpen} onOpenChange={setScanOpen}>
         <Scanner key={scanKey} owned={owned} onSave={save} onClose={() => setScanOpen(false)} />

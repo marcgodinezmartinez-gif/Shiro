@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Drawer } from '@base-ui/react/drawer';
 import { Tabs } from '@base-ui/react/tabs';
 import { Menu } from '@base-ui/react/menu';
@@ -13,6 +13,7 @@ import { T, L, LOCALE, LANG } from './i18n.js';
 import { Avatar, Button, EASE, HoloCard, Icon, Logo, Wordmark, Sheet, eur, img } from './ui.jsx';
 import { GUIDES, LEGAL } from './content.js';
 import { signInWithEmail, signInWithProvider } from './lib/supabase.js';
+import { searchCards } from './lib/tcgdex.js';
 
 /* ---------- Texto largo ---------- */
 export function Article({ blocks }) {
@@ -421,21 +422,40 @@ const SET = [
   ['037', 'Pikachu de OOYAMA', 'pika037'], ['048', 'Pikachu ex', 'pikaex'], ['049', 'Zapdos'], ['055', 'Mewtwo ex', 'mewtwo'],
   ['062', 'Chandelure', 'chandelure'], ['092', 'Meowth', 'meowth'], ['101', 'Ultra Ball', 'ultraball'], ['122', 'Zorua de Hisui', 'zorua'],
 ];
-export function CardSearch({ owned, query, setQuery, onOpenCard }) {
+export function CardSearch({ owned, query, setQuery, onOpenCard, lang }) {
   const [show, setShow] = useState('todas');
+  const [res, setRes] = useState({ q: '', list: [], state: 'idle' });
   const has = new Set(owned.map((c) => c.id));
-  const q = query.trim().toLowerCase();
-  const list = SET.filter(([n, name, id]) => (!q || name.toLowerCase().includes(q) || n.includes(q))
+  const q = query.trim();
+  const remote = q.length >= 2 && !/^\d+(\/\d+)?$/.test(q);
+  useEffect(() => {
+    if (!remote) { setRes({ q: '', list: [], state: 'idle' }); return; }
+    const ctl = new AbortController();
+    setRes((r) => ({ ...r, state: 'loading' }));
+    const t = setTimeout(() => {
+      searchCards(q, lang, ctl.signal)
+        .then((list) => setRes({ q, list, state: 'done' }))
+        .catch((e) => { if (e.name !== 'AbortError') setRes({ q, list: [], state: 'error' }); });
+    }, 300);
+    return () => { clearTimeout(t); ctl.abort(); };
+  }, [q, lang, remote]);
+
+  const ql = q.toLowerCase();
+  const local = SET.filter(([n, name, id]) => (!ql || name.toLowerCase().includes(ql) || n.includes(ql))
     && (show === 'todas' || (show === 'tengo' ? has.has(id) : !has.has(id))));
+  const found = res.list.filter((c) => show === 'todas' || (show === 'tengo' ? has.has(c.id) : !has.has(c.id)));
+
   return (
     <section className="page">
       <h1>{T("Cartas")}</h1>
-      <p className="lead">{T("30th Celebration, edición japonesa. 103 cartas y 30 Pikachus especiales.")}</p>
+      <p className="lead">{remote
+        ? L('Todas las cartas publicadas en inglés y español. Toca una para ver su precio y añadirla a tu carpeta.', 'Every card released in English and Spanish. Tap one to see its price and add it to your binder.')
+        : L('Busca cualquier carta por su nombre. Debajo tienes el set 30th Celebration japonés.', 'Search any card by name. Below is the Japanese 30th Celebration set.')}</p>
       <div className="search-row">
         <label className="search search-big">
           <Icon.search />
           <span className="sr">{T("Buscar carta")}</span>
-          <Input className="input input-lg" placeholder={T("Nombre o número")} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input className="input input-lg" placeholder={L('Nombre de la carta, por ejemplo Charizard', 'Card name, for example Charizard')} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
         <Tabs.Root value={show} onValueChange={setShow}>
           <Tabs.List className="seg" aria-label={T("Mostrar")}>
@@ -446,11 +466,33 @@ export function CardSearch({ owned, query, setQuery, onOpenCard }) {
           </Tabs.List>
         </Tabs.Root>
       </div>
-      {list.length === 0
+      {remote ? (
+        res.state === 'error'
+          ? <div className="empty"><b>{L('No se pudo buscar', 'Search failed')}</b><p>{L('Revisa tu conexión y vuelve a intentarlo.', 'Check your connection and try again.')}</p></div>
+          : res.state === 'loading' && !res.list.length
+            ? <div className="grid" aria-busy="true">{Array.from({ length: 12 }, (_, i) => <div key={i} className="tile"><div className="ghost-card is-loading" /></div>)}</div>
+            : found.length === 0 && res.state === 'done'
+              ? <div className="empty"><b>{L(`No hay cartas con «${res.q}»`, `No cards match "${res.q}"`)}</b><p>{L('Prueba con el nombre del Pokémon sin «ex» ni «V», por ejemplo Pikachu.', 'Try the Pokémon name without "ex" or "V", for example Pikachu.')}</p></div>
+              : (
+                <>
+                  <p className="result-count" aria-live="polite">{L(`${found.length} cartas`, `${found.length} cards`)}{res.list.length === 60 ? L(' (las 60 primeras: afina la búsqueda)', ' (first 60: narrow your search)') : ''}</p>
+                  <div className={clsx('grid', res.state === 'loading' && 'is-stale')}>
+                    {found.map((c) => (
+                      <button key={c.id} className="tile" onClick={() => onOpenCard(c.id)}>
+                        <HoloCard c={c} tilt={12} />
+                        {has.has(c.id) && <span className="tile-new">{T("La tienes")}</span>}
+                        <span className="tile-meta"><span>{c.name}</span><b>{c.localId}</b></span>
+                      </button>
+                    ))}
+                  </div>
+                  <p className="footnote">{L('Datos e imágenes de TCGdex.', 'Data and images from TCGdex.')}</p>
+                </>
+              )
+      ) : local.length === 0
         ? <div className="empty"><b>{T("No hay cartas con ese nombre")}</b><p>{T("Prueba con el número de la esquina, por ejemplo 048.")}</p></div>
         : (
           <div className="grid">
-            {list.map(([n, name, id]) => (
+            {local.map(([n, name, id]) => (
               <button key={n} className={clsx('tile', !has.has(id) && 'is-missing')} onClick={() => id && onOpenCard(id)} disabled={!id}>
                 {id ? <HoloCard c={{ id, name, src: img(id) }} tilt={12} /> : <div className="ghost-card"><span>{n}/103</span></div>}
                 {has.has(id) && <span className="tile-new">{T("La tienes")}</span>}
@@ -459,7 +501,6 @@ export function CardSearch({ owned, query, setQuery, onOpenCard }) {
             ))}
           </div>
         )}
-      <p className="footnote">{T("En la versión real aquí estarán las 103 cartas del set, con sus imágenes oficiales.")}</p>
     </section>
   );
 }
