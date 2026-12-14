@@ -37,7 +37,6 @@ Cada `git push` a `main` vuelve a publicar la web sola.
 1. **Base de datos:** en Supabase › **SQL Editor** › **New query**, pega `supabase/migrations/0001_init.sql` y pulsa **Run**. Después haz lo mismo con `0002_carpetas.sql` (carpetas por set e idioma, y registro con usuario).
 2. **Direcciones permitidas:** en **Authentication › URL Configuration**, pon en **Site URL** la dirección de Vercel (o tu dominio) y añade en **Redirect URLs** esa dirección con `/**` al final y `http://localhost:5173/**`.
 3. **Usuario y contraseña:** en **Authentication › Sign In / Providers › Email**, deja activados **Enable email provider** y **Confirm email**. En la sección de contraseñas, pon la longitud mínima en 8. Para producción conviene un SMTP propio en **Authentication › Emails**, porque el de Supabase envía pocos correos por hora.
-4. **Google:** en **Authentication › Sign In / Providers › Google**, activa y pega el Client ID y Secret que crees en Google Cloud Console (tipo «Aplicación web», URI de redirección: la que te muestra Supabase).
 
 5. **Variantes y precios:** ejecuta también `0003_variantes_precios.sql`.
 6. **Precios diarios:** en Supabase › **Project Settings › API Keys**, copia la clave **secret** (o la antigua `service_role`). En GitHub › tu repo › **Settings › Secrets and variables › Actions › New repository secret**, créala con el nombre `SUPABASE_SECRET_KEY`. Luego, en la pestaña **Actions**, abre «Precios diarios» y pulsa **Run workflow** para la primera carga. A partir de ahí se ejecuta sola cada día.

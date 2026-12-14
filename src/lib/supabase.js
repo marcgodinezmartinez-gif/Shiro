@@ -12,8 +12,6 @@ export const supabase = createClient(url, key, {
 const redirectTo = () => window.location.origin + window.location.pathname;
 
 // ---------- Cuenta ----------
-export const signInWithProvider = (provider) =>
-  supabase.auth.signInWithOAuth({ provider, options: { redirectTo: redirectTo() } });
 
 // Registro con usuario, correo y contraseña. Supabase envía un correo para confirmar la cuenta.
 export const signUp = ({ email, password, username }) =>

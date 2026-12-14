@@ -12,7 +12,7 @@ import clsx from 'clsx';
 import { T, L, LOCALE, LANG } from './i18n.js';
 import { Avatar, Button, EASE, HoloCard, Icon, Logo, Wordmark, Sheet, eur, img } from './ui.jsx';
 import { GUIDES, LEGAL } from './content.js';
-import { signInWithProvider, signInWithPassword, signUp, resendConfirmation, sendPasswordReset, setNewPassword, usernameAvailable } from './lib/supabase.js';
+import { signInWithPassword, signUp, resendConfirmation, sendPasswordReset, setNewPassword, usernameAvailable } from './lib/supabase.js';
 import { searchCards } from './lib/tcgdex.js';
 import { LangChips } from './binders.jsx';
 
@@ -276,11 +276,6 @@ function AuthForm({ mode, setMode }) {
   const [touched, setTouched] = useState(false);
   useEffect(() => { setErr(null); setUnconfirmed(false); setTouched(false); }, [mode]);
 
-  const oauth = async () => {
-    setBusy(true);
-    const { error } = await signInWithProvider('google');
-    if (error) { setBusy(false); setErr(authError(error)); }
-  };
   const u = username.trim().toLowerCase();
   const mail = email.trim();
   const pProblem = passProblem(pass);
@@ -356,8 +351,6 @@ function AuthForm({ mode, setMode }) {
     <form className="auth" onSubmit={isLogin ? login : register} noValidate>
       <Drawer.Title className="d-title">{isLogin ? L('Entra en Shiro', 'Log in to Shiro') : T("Crea tu cuenta")}</Drawer.Title>
       <Drawer.Description className="d-desc">{isLogin ? L('Con tu correo y tu contraseña.', 'With your email and password.') : T("Gratis. Sin tarjeta.")}</Drawer.Description>
-      <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={oauth}><GoogleMark />{T("Continuar con Google")}</Button>
-      <div className="or">{T("o con tu correo")}</div>
       {!isLogin && (
         <label className="field">
           <span>{L('Usuario', 'Username')}</span>
@@ -450,7 +443,6 @@ export function Onboarding({ open, onOpenChange, onFinish, startStep = 0, mode =
     </Sheet>
   );
 }
-const GoogleMark = () => <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.6 3.8-5.4 3.8-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.3 14.6 2.3 12 2.3 6.7 2.3 2.4 6.6 2.4 12s4.3 9.7 9.6 9.7c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6z" /></svg>;
 
 /* ---------- Pro ---------- */
 const PRO_FAQ = [
