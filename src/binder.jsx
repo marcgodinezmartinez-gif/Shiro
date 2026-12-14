@@ -30,6 +30,7 @@ export function Pocket({ c, gap, onOpen, fresh }) {
       <HoloCard c={c} tilt={8} />
       <span className="pocket-sheen" aria-hidden="true" />
       {c.grade != null && <span className="pocket-grade" title={T('Nota estimada')}>{c.grade}</span>}
+      {c.count > 1 && <span className="pocket-qty" title={L(`${c.count} copias`, `${c.count} copies`)}>×{c.count}</span>}
     </motion.button>
   );
 }

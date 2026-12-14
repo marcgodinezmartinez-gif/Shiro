@@ -91,15 +91,22 @@ export async function getSet(id, lang) {
 }
 
 // Precio orientativo de Cardmarket en euros (tendencia o media).
+const num = (v) => (typeof v === 'number' && v > 0 ? Math.round(v * 100) / 100 : null);
 const price = (p) => {
   const cm = p?.cardmarket;
   if (!cm) return null;
-  const v = cm.trend ?? cm.avg ?? cm['trend-holo'] ?? cm['avg-holo'] ?? cm.avg30;
-  return typeof v === 'number' && v > 0 ? Math.round(v * 100) / 100 : null;
+  return num(cm.trend) ?? num(cm.avg) ?? num(cm['trend-holo']) ?? num(cm['avg-holo']) ?? num(cm.avg30);
 };
+const priceHolo = (p) => num(p?.cardmarket?.['trend-holo']) ?? num(p?.cardmarket?.['avg-holo']);
+
+export const VARIANTS = [
+  ['normal', 'Normal', 'Normal'], ['reverse', 'Reverse holo', 'Reverse holo'], ['holo', 'Holo', 'Holo'],
+  ['firstEdition', '1ª edición', '1st edition'], ['wPromo', 'Promo W', 'W promo'],
+];
 
 // Convierte la ficha completa de TCGdex al formato de carta de la app.
 export function toCard(d) {
+  const variants = Object.entries(d.variants || {}).filter(([, v]) => v).map(([k]) => k).filter((k) => VARIANTS.some((x) => x[0] === k));
   return {
     id: d.id,
     name: d.name,
@@ -108,15 +115,25 @@ export function toCard(d) {
     set: d.set?.name || '',
     setId: d.set?.id || null,
     raw: price(d.pricing),
+    rawHolo: priceHolo(d.pricing),
+    usd: num(d.pricing?.tcgplayer?.normal?.marketPrice) ?? num(d.pricing?.tcgplayer?.holofoil?.marketPrice) ?? num(d.pricing?.tcgplayer?.['reverse-holofoil']?.marketPrice),
     p9: null, p10: null, grade: null,
     src: img(d.image) || null,
+    variants: variants.length ? variants : ['normal'],
+    dexId: d.dexId || [],
+    illustrator: d.illustrator || '',
+    types: d.types || [],
+    category: d.category || '',
     tcg: true,
   };
 }
 
+// Precio de una copia según su variante (reverse holo tiene su propio precio en Cardmarket)
+export const variantPrice = (c, variant) => (variant === 'reverse' ? c.rawHolo ?? c.raw : c.raw);
+
 export async function getCard(id, lang) {
   const L = cardLang(lang);
-  const key = `tcgdex:card:${L}:${id}`;
+  const key = `tcgdex:card2:${L}:${id}`;
   const hit = cached(key);
   if (hit) return hit;
   let d = await get(`/${L}/cards/${enc(id)}`);
@@ -129,3 +146,35 @@ export async function getCard(id, lang) {
   store(key, c);
   return c;
 }
+
+// Búsqueda con filtros: { name, dexId, rarity, types, illustrator }. Página de 60.
+export async function queryCards(f, lang, page = 1, signal) {
+  const L = cardLang(lang);
+  const p = new URLSearchParams();
+  if (f.name) p.set('name', f.name);
+  if (f.dexId) p.set('dexId', `eq:${f.dexId}`);
+  if (f.rarity) p.set('rarity', `eq:${f.rarity}`);
+  if (f.types) p.set('types', f.types);
+  if (f.illustrator) p.set('illustrator', f.illustrator);
+  p.set('pagination:page', String(page));
+  p.set('pagination:itemsPerPage', '60');
+  const list = (await get(`/${L}/cards?${p.toString()}`, signal)) || [];
+  let enImg = new Map();
+  if (WESTERN.has(L) && L !== 'en' && list.some((c) => !c.image)) {
+    const en = (await get(`/en/cards?${p.toString()}`, signal).catch(() => [])) || [];
+    enImg = new Map(en.map((c) => [c.id, c.image]));
+  }
+  return list.map((c) => ({ id: c.id, name: c.name, localId: c.localId, src: img(c.image || enImg.get(c.id), 'low') })).filter((c) => c.src);
+}
+
+async function listOf(kind, lang) {
+  const L = cardLang(lang);
+  const key = `tcgdex:${kind}:${L}`;
+  const hit = cached(key);
+  if (hit) return hit;
+  const v = ((await get(`/${L}/${kind}`)) || []).filter((x) => typeof x === 'string' && x.trim());
+  store(key, v);
+  return v;
+}
+export const getRarities = (lang) => listOf('rarities', lang);
+export const getTypes = (lang) => listOf('types', lang);

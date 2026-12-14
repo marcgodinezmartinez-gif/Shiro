@@ -77,7 +77,7 @@ export function Shelf({ binderRows, owned, onOpenBinder, onNew }) {
             const m = g.setId === LOCAL_SET.id ? LOCAL_SET : meta[keyOf(g.setId, g.lang)];
             const total = m?.total ?? null;
             const have = g.cards.length;
-            const value = g.cards.reduce((a, c) => a + (c.raw ?? 0), 0);
+            const value = g.cards.reduce((a, c) => a + (c.worth ?? c.raw ?? 0), 0);
             const pct = total ? Math.min(100, (have / total) * 100) : 0;
             return (
               <button key={keyOf(g.setId, g.lang)} className="binder-tile" onClick={() => onOpenBinder(g.setId, g.lang)}>
@@ -133,7 +133,7 @@ export function BinderView({ setId, lang, owned, query, fresh, onBack, onLang, o
 
   const mine = owned.filter((c) => c.setId === setId && c.lang === lang);
   const byId = new Map(mine.map((c) => [c.id, c]));
-  const value = mine.reduce((a, c) => a + (c.raw ?? 0), 0);
+  const value = mine.reduce((a, c) => a + (c.worth ?? c.raw ?? 0), 0);
   const title = local ? LOCAL_SET.name : set?.name ?? '';
   const total = local ? LOCAL_SET.total : set?.total ?? 0;
 

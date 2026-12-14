@@ -105,7 +105,7 @@ export function Footer({ go, onCookies, lang, setLang }) {
           <div style={{ marginTop: 16 }}><LangSwitch lang={lang} setLang={setLang} /></div>
         </div>
         <nav className="footer-cols">
-          <div><b>{T("Producto")}</b><button onClick={() => go('pro')}>{T("Pro")}</button><button onClick={() => go('cartas')}>{T("Buscador de cartas")}</button><button onClick={() => go('tiendas')}>{T("Para tiendas")}</button></div>
+          <div><b>{T("Producto")}</b><button onClick={() => go('pro')}>{T("Pro")}</button><button onClick={() => go('explorar')}>{T("Explorar")}</button><button onClick={() => go('tiendas')}>{T("Para tiendas")}</button></div>
           <div><b>{T("Aprender")}</b><button onClick={() => go('guias')}>{T("Guías")}</button><button onClick={() => go('noticias')}>{T("Noticias")}</button><button onClick={() => go('foro')}>{T("Foro")}</button></div>
           <div><b>{T("Legal")}</b><button onClick={() => go('legal:aviso')}>{T("Aviso legal")}</button><button onClick={() => go('legal:privacidad')}>{T("Privacidad")}</button><button onClick={onCookies}>{T("Cookies")}</button></div>
         </nav>
@@ -748,7 +748,7 @@ const BarIcon = ({ k }) => (k === 'card' ? <Logo size={24} small /> : {
 
 export function BottomBar({ tab, go, onScan }) {
   const [more, setMore] = useState(false);
-  const inMore = ['noticias', 'guias', 'tiendas', 'cartas', 'pro', 'ajustes', 'perfil'].includes(tab) || tab.startsWith('guia:');
+  const inMore = ['noticias', 'guias', 'tiendas', 'cartas', 'explorar', 'pro', 'ajustes', 'perfil'].includes(tab) || tab.startsWith('guia:');
   return (
     <>
       <nav className="bottombar" aria-label={T("Navegación")}>
@@ -759,7 +759,7 @@ export function BottomBar({ tab, go, onScan }) {
       <Sheet open={more} onOpenChange={setMore}>
         <Drawer.Title className="d-title">{T("Más")}</Drawer.Title>
         <div className="more-grid">
-          {[['perfil', 'Mi perfil'], ['noticias', 'Noticias'], ['guias', 'Guías'], ['cartas', 'Buscador de cartas'], ['tiendas', 'Tiendas'], ['pro', 'Pro'], ['ajustes', 'Ajustes']].map(([k, l]) => (
+          {[['perfil', 'Mi perfil'], ['noticias', 'Noticias'], ['guias', 'Guías'], ['explorar', 'Explorar'], ['tiendas', 'Tiendas'], ['pro', 'Pro'], ['ajustes', 'Ajustes']].map(([k, l]) => (
             <button key={k} className="more-item" onClick={() => { setMore(false); go(k); }}>{T(l)}<span aria-hidden="true">›</span></button>
           ))}
         </div>

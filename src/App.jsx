@@ -11,10 +11,13 @@ import { T, L, LOCALE } from './i18n.js';
 import { Avatar, Button, HoloCard, Icon, Logo, Wordmark, Sheet, eur, reduced } from './ui.jsx';
 import { Community, Forum, News, Profile, SEED_POSTS } from './pages.jsx';
 import { setLangGlobal, LANG } from './i18n.js';
-import { supabase, getProfile, updateProfile, getCollection, addCards, removeCard, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, signOut, ago } from './lib/supabase.js';
-import { getCard, langName, langTag } from './lib/tcgdex.js';
+import { supabase, getProfile, updateProfile, getCollection, addCards, setCopies, getPriceHistory, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, signOut, ago } from './lib/supabase.js';
+import { getCard, langName, langTag, VARIANTS, variantPrice } from './lib/tcgdex.js';
 import { BinderView, NewBinderSheet, Shelf } from './binders.jsx';
-import { AccountMenu, BottomBar, CardSearch, CookieBar, Footer, GuidePage, GuidesList, Landing, LegalPage, Onboarding, ProPage, Settings, Shops } from './screens.jsx';
+import { Explore, SetPage } from './explore.jsx';
+import { CollectionStats } from './stats.jsx';
+import { Scanner, FREE_SCANS, scansUsed } from './scanner.jsx';
+import { AccountMenu, BottomBar, CookieBar, Footer, GuidePage, GuidesList, Landing, LegalPage, Onboarding, ProPage, Settings, Shops } from './screens.jsx';
 
 const card = (id, name, num, rarity, raw, p9, p10, grade, pika) => ({ id, name, num, rarity, raw, p9, p10, grade, pika, src: `./img/${id}.jpg`, lang: 'ja', setId: 'local-30th' });
 const START = [
@@ -29,9 +32,15 @@ const START = [
   card('chandelure', 'Chandelure', '062/103', 'Holo', 0.4, null, null, null),
 ];
 const DEMO = card('meowth', 'Meowth', '092/103', 'Holo', 0.4, null, null, null);
+// Copias por variante, total de copias y valor
+const withCopies = (c, copies) => {
+  const count = Object.values(copies).reduce((a, n) => a + n, 0);
+  const worth = Object.entries(copies).reduce((a, [v, n]) => a + (variantPrice(c, v) ?? 0) * n, 0);
+  return { ...c, copies, count, worth };
+};
 const _eur = (n) => n == null ? '—' : n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: n < 10 ? 2 : 0, maximumFractionDigits: n < 10 ? 2 : 0 });
-const SECTIONS_IN = [['carpeta', 'Carpeta'], ['comunidad', 'Comunidad'], ['noticias', 'Noticias'], ['foro', 'Foro'], ['guias', 'Guías'], ['tiendas', 'Tiendas']];
-const SECTIONS_OUT = [['inicio', 'Inicio'], ['noticias', 'Noticias'], ['guias', 'Guías'], ['foro', 'Foro'], ['pro', 'Pro']];
+const SECTIONS_IN = [['carpeta', 'Carpeta'], ['explorar', 'Explorar'], ['comunidad', 'Comunidad'], ['noticias', 'Noticias'], ['foro', 'Foro'], ['guias', 'Guías'], ['tiendas', 'Tiendas']];
+const SECTIONS_OUT = [['inicio', 'Inicio'], ['explorar', 'Explorar'], ['noticias', 'Noticias'], ['guias', 'Guías'], ['foro', 'Foro'], ['pro', 'Pro']];
 
 function Nav({ value, onChange, sections }) {
   const SECTIONS = sections;
@@ -63,7 +72,75 @@ function Ladder({ c }) {
   );
 }
 
-function CardDetail({ c, onAdd, onRemove }) {
+// Historial de precio (Cardmarket, tendencia) a partir de la tabla diaria
+function PriceHistory({ c }) {
+  const [rows, setRows] = useState(null);
+  const [range, setRange] = useState(90);
+  useEffect(() => {
+    let live = true;
+    setRows(null);
+    getPriceHistory(c.id, 365).then((r) => live && setRows(r)).catch(() => live && setRows([]));
+    return () => { live = false; };
+  }, [c.id]);
+  if (!rows) return <div className="history is-loading" aria-hidden="true" />;
+  const since = new Date(Date.now() - range * 864e5).toISOString().slice(0, 10);
+  const pts = rows.filter((r) => r.day >= since && r.cm_trend != null).map((r) => [r.day, Number(r.cm_trend)]);
+  if (pts.length < 2) {
+    return <p className="footnote">{L('El historial de precio aparecerá cuando tengamos datos de varios días.', 'Price history will appear once we have a few days of data.')}</p>;
+  }
+  const W = 320, H = 96, P = 4;
+  const vals = pts.map((p) => p[1]);
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const x = (i) => P + (i / (pts.length - 1)) * (W - 2 * P);
+  const y = (v) => H - P - (max === min ? 0.5 : (v - min) / (max - min)) * (H - 2 * P);
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
+  const first = vals[0], last = vals[vals.length - 1];
+  const pct = first ? ((last - first) / first) * 100 : 0;
+  const fmtDay = (d) => new Date(d).toLocaleDateString(LOCALE(), { day: 'numeric', month: 'short' });
+  return (
+    <figure className="history">
+      <figcaption>
+        <span>{L('Precio en Cardmarket', 'Cardmarket price')}</span>
+        <b className={pct >= 0 ? 'up' : 'down'}>{pct >= 0 ? '+' : ''}{pct.toFixed(1)} %</b>
+      </figcaption>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={L(`De ${eur(first)} a ${eur(last)} en ${range} días`, `From ${eur(first)} to ${eur(last)} in ${range} days`)}>
+        <path d={`${d}L${x(pts.length - 1)},${H}L${x(0)},${H}Z`} className="history-area" />
+        <path d={d} className="history-line" />
+        <circle cx={x(pts.length - 1)} cy={y(last)} r="3" className="history-dot" />
+      </svg>
+      <div className="history-axis"><span>{fmtDay(pts[0][0])} · {eur(first)}</span><span>{fmtDay(pts[pts.length - 1][0])} · {eur(last)}</span></div>
+      <div className="history-ranges" role="radiogroup" aria-label={L('Periodo', 'Period')}>
+        {[[30, '1M'], [90, '3M'], [365, '1A']].map(([v, l]) => <button key={v} role="radio" aria-checked={range === v} className={clsx(range === v && 'is-on')} onClick={() => setRange(v)}>{l}</button>)}
+      </div>
+    </figure>
+  );
+}
+
+function Copies({ c, onChange }) {
+  const vs = c.variants?.length ? c.variants : ['normal'];
+  return (
+    <div className="copies">
+      <h3>{L(`Mis copias en ${langName(c.lang ?? 'en').toLowerCase()}`, `My ${langName(c.lang ?? 'en')} copies`)}</h3>
+      {vs.map((v) => {
+        const n = c.copies?.[v] ?? 0;
+        const label = VARIANTS.find((x) => x[0] === v)?.[LANG === 'en' ? 2 : 1] ?? v;
+        const price = variantPrice(c, v);
+        return (
+          <div className="copy-row" key={v}>
+            <span className="copy-name">{label}<small>{price != null ? eur(price) : '—'}</small></span>
+            <span className="stepper">
+              <button aria-label={L(`Quitar una copia ${label}`, `Remove one ${label} copy`)} disabled={!n} onClick={() => onChange(c, v, n - 1)}>−</button>
+              <b aria-live="polite">{n}</b>
+              <button aria-label={L(`Añadir una copia ${label}`, `Add one ${label} copy`)} onClick={() => onChange(c, v, n + 1)}>+</button>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function CardDetail({ c, onCopies, onExplore }) {
   const g = c.grade;
   const graded = g >= 10 ? c.p10 : g >= 9 ? c.p9 : null;
   return (
@@ -84,71 +161,19 @@ function CardDetail({ c, onAdd, onRemove }) {
           </p>
         </div>
         <p className="footnote">{c.tcg ? L('Precio de tendencia en Cardmarket, en euros. Los precios graduados aún no están disponibles para esta carta.', 'Cardmarket trend price, in euros. Graded prices are not available for this card yet.') : T("Ventas de eBay del 11 de diciembre de 2026, en euros.")}</p>
-        {onAdd && <Button size="lg" onClick={() => onAdd(c)}>{L(`Añadir a mi carpeta (${langTag(c.lang)})`, `Add to my binder (${langTag(c.lang)})`)}</Button>}
-        {onRemove && <button className="text-btn danger" onClick={() => onRemove(c)}>{L('Quitar de mi carpeta', 'Remove from my binder')}</button>}
+        {onCopies && <Copies c={c} onChange={onCopies} />}
+        {c.tcg && <PriceHistory c={c} />}
+        {c.tcg && onExplore && (c.dexId?.length > 0 || c.setId) && (
+          <div className="detail-links">
+            {c.dexId?.length > 0 && <button className="text-btn" onClick={() => onExplore({ dexId: c.dexId[0], name: c.name })}>{L('Todas las cartas de este Pokémon', 'All cards of this Pokémon')}</button>}
+            {c.setId && <button className="text-btn" onClick={() => onExplore({ setId: c.setId })}>{L(`Ver el set ${c.set}`, `View the ${c.set} set`)}</button>}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function Scanner({ owned, onSave, onClose }) {
-  const [step, setStep] = useState('pick');
-  const [value, setValue] = useState(0);
-  const timer = useRef();
-  useEffect(() => () => clearInterval(timer.current), []);
-  const already = owned.some((c) => c.id === DEMO.id);
-  const run = () => {
-    setStep('reading'); setValue(0);
-    let v = 0;
-    timer.current = setInterval(() => {
-      v = Math.min(100, v + 7 + Math.random() * 10);
-      setValue(Math.round(v));
-      if (v >= 100) { clearInterval(timer.current); setTimeout(() => setStep('found'), 200); }
-    }, 120);
-  };
-  return (
-    <div className="scanner">
-      <Drawer.Title className="d-title">{T("Escanear una carta")}</Drawer.Title>
-      <Drawer.Description className="d-desc">{T("Encuadra la carta entera. Leemos el set y el número de la esquina.")}</Drawer.Description>
-      <div className={clsx('viewfinder', step !== 'pick' && 'has-card', step === 'reading' && 'is-reading')}>
-        <i className="corner tl" /><i className="corner tr" /><i className="corner bl" /><i className="corner br" />
-        <AnimatePresence>
-          {step !== 'pick' && (
-            <motion.img key="shot" src={DEMO.src} alt="Foto de ejemplo de un Meowth" initial={{ opacity: 0, scale: 0.9, rotate: -4 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }} />
-          )}
-        </AnimatePresence>
-        {step === 'pick' && <span className="vf-hint">{T("Tu carta aquí")}</span>}
-        {step === 'reading' && <span className="scanline" />}
-      </div>
-
-      {step === 'pick' && (
-        <div className="scan-actions">
-          <Button size="lg" onClick={run} disabled={already}>{already ? 'El ejemplo ya está en tu carpeta' : 'Probar con una carta de ejemplo'}</Button>
-          <p className="footnote center">{T("La cámara llegará con la versión real.")}</p>
-        </div>
-      )}
-      {step === 'reading' && (
-        <Progress.Root value={value} className="progress">
-          <Progress.Label className="progress-label">{T("Leyendo la carta")}</Progress.Label>
-          <Progress.Value className="progress-value" />
-          <Progress.Track className="progress-track"><Progress.Indicator className="progress-ind" /></Progress.Track>
-        </Progress.Root>
-      )}
-      {step === 'found' && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}>
-          <div className="found">
-            <div><b>{T(DEMO.name)}</b><span>30th Celebration, {DEMO.num}. {L('Holo, japonés.', 'Holo, Japanese.')}</span></div>
-            <strong>{eur(DEMO.raw)}</strong>
-          </div>
-          <div className="row-2">
-            <Button variant="secondary" size="lg" onClick={onClose}>{T("Descartar")}</Button>
-            <Button size="lg" onClick={onSave}>{T("Guardar en la carpeta")}</Button>
-          </div>
-        </motion.div>
-      )}
-    </div>
-  );
-}
 
 function PikaTracker({ owned, onOpen }) {
   const byNum = Object.fromEntries(owned.filter((c) => c.pika).map((c) => [c.pika, c]));
@@ -169,7 +194,23 @@ function PikaTracker({ owned, onOpen }) {
 }
 
 export default function App() {
-  const [tab, setTab] = useState('inicio');
+  // La pestaña vive en la URL (#/set:sv03.5:es) para poder compartir y volver atrás
+  const fromHash = () => { try { return decodeURIComponent(location.hash.replace(/^#\/?/, '')) || 'inicio'; } catch { return 'inicio'; } };
+  const [tab, setTabState] = useState(fromHash);
+  const setTab = (t) => {
+    setTabState((cur) => {
+      const next = typeof t === 'function' ? t(cur) : t;
+      const h = next === 'inicio' ? '' : '#/' + next;
+      if (location.hash !== h) history.pushState(null, '', h || location.pathname + location.search);
+      return next;
+    });
+  };
+  useEffect(() => {
+    const on = () => setTabState(fromHash());
+    window.addEventListener('popstate', on);
+    return () => window.removeEventListener('popstate', on);
+  }, []);
+  const [pokemon, setPokemon] = useState(null);
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const session = !!user;
@@ -195,13 +236,14 @@ export default function App() {
   if (selected) lastSel.current = selected;
   const gridRef = useRef(null);
   const [dbPosts, setDbPosts] = useState([]);
-  const [scansLeft, setScansLeft] = useState(10);
+  const [scansLeft, setScansLeft] = useState(() => FREE_SCANS - scansUsed());
   const all = [...START, DEMO];
   const ownedRef = useRef(owned); ownedRef.current = owned;
   const [binderRows, setBinderRows] = useState([]);
   const [binder, setBinder] = useState(null); // { setId, lang } abierta
   const [newBinder, setNewBinder] = useState(false);
   const isOwned = (c) => owned.some((o) => o.id === c.id && o.lang === c.lang);
+  const withOwned = (c) => owned.find((o) => o.id === c.id && o.lang === c.lang) ?? c;
   const local = (id) => all.find((c) => c.id === id);
   // Carta por id e idioma: primero la tuya, luego las de ejemplo, luego TCGdex
   const resolve = async (id, l = LANG) => ownedRef.current.find((c) => c.id === id && c.lang === l)
@@ -212,6 +254,8 @@ export default function App() {
     if (c) setSelected(c); else toast(L('No se pudo abrir la carta', 'Could not open the card'));
   };
   const go = (t) => { setTab(t); window.scrollTo({ top: 0, behavior: 'auto' }); };
+  const openSet = (setId, l) => { setBinder(null); go(`set:${setId}:${l || (LANG === 'en' ? 'en' : 'es')}`); };
+  const openPokemon = (p) => { setPokemon(p); go('cartas'); };
   const ME = { name: profile?.display_name || profile?.username || 'Coleccionista', handle: profile?.username || '', email: user?.email };
 
   // ---------- Sesión ----------
@@ -227,11 +271,21 @@ export default function App() {
   const loadCollection = () => {
     getBinders().then(setBinderRows).catch(() => {});
     return getCollection()
-    .then((rows) => Promise.all(rows.map(async (r) => {
-      const l = r.lang ?? 'ja';
-      const c = local(r.card_id) ?? (await getCard(r.card_id, l).catch(() => null));
-      return c && { ...c, lang: l, setId: r.set_id ?? c.setId, grade: r.grade ?? c.grade };
-    })))
+    .then((rows) => {
+      // Una entrada por carta e idioma, con sus copias por variante
+      const groups = new Map();
+      rows.forEach((r) => {
+        const k = `${r.card_id}|${r.lang ?? 'ja'}`;
+        if (!groups.has(k)) groups.set(k, { r, copies: {} });
+        const g = groups.get(k);
+        g.copies[r.variant ?? 'normal'] = (g.copies[r.variant ?? 'normal'] ?? 0) + (r.qty ?? 1);
+      });
+      return Promise.all([...groups.values()].map(async ({ r, copies }) => {
+        const l = r.lang ?? 'ja';
+        const c = local(r.card_id) ?? (await getCard(r.card_id, l).catch(() => null));
+        return c && withCopies({ ...c, lang: l, setId: r.set_id ?? c.setId, grade: r.grade ?? c.grade }, copies);
+      }));
+    })
     .then((list) => setOwned(list.filter(Boolean)))
     .catch(() => toast(L('No se pudo cargar tu carpeta', 'Could not load your binder')));
   };
@@ -262,7 +316,7 @@ export default function App() {
     catch { toast(L('No se pudo publicar', 'Could not post')); return false; }
   };
 
-  const total = owned.reduce((a, c) => a + (c.raw ?? 0), 0);
+  const total = owned.reduce((a, c) => a + (c.worth ?? c.raw ?? 0), 0);
   const best = owned.reduce((a, c) => a + (c.p10 ?? c.raw ?? 0), 0);
 
   const openScan = () => { setScanKey((k) => k + 1); setScanOpen(true); };
@@ -299,7 +353,8 @@ export default function App() {
       toast(T("Meowth está en tu carpeta"), { action: { label: T("Ver carta"), onClick: () => setSelected(DEMO) } });
     }, 350);
   };
-  const addCard = async (c) => {
+  // Cambia el número de copias de una variante (0 = quitarla)
+  const changeCopies = async (c, variant, n) => {
     if (!session) {
       setSelected(null);
       setTimeout(() => openAuth('signup'), 300);
@@ -307,21 +362,30 @@ export default function App() {
       return;
     }
     const l = c.lang ?? LANG;
-    if (owned.some((o) => o.id === c.id && o.lang === l)) { toast(L(`${c.name} ya está en tu carpeta`, `${c.name} is already in your binder`)); return; }
-    try { await addCards([{ card_id: c.id, lang: l, set_id: c.setId }]); } catch { toast(L('No se pudo guardar la carta', 'Could not save the card')); return; }
-    if (c.setId && !binderRows.some((b) => b.set_id === c.setId && b.lang === l)) {
-      addBinder(c.setId, l).then(() => setBinderRows((r) => [...r, { set_id: c.setId, lang: l, created_at: new Date().toISOString() }])).catch(() => {});
+    const prev = owned;
+    const cur = owned.find((o) => o.id === c.id && o.lang === l);
+    const copies = { ...(cur?.copies ?? {}), [variant]: Math.max(0, n) };
+    if (!copies[variant]) delete copies[variant];
+    const next = Object.keys(copies).length ? withCopies({ ...(cur ?? c), lang: l }, copies) : null;
+    setOwned((o) => {
+      const rest = o.filter((x) => !(x.id === c.id && x.lang === l));
+      return next ? (cur ? o.map((x) => (x === cur ? next : x)) : [...rest, next]) : rest;
+    });
+    if (next) setSelected((s) => (s && s.id === c.id ? next : s));
+    try {
+      await setCopies({ card_id: c.id, lang: l, variant, set_id: c.setId?.startsWith('local') ? null : c.setId, qty: Math.max(0, n) });
+    } catch {
+      setOwned(prev);
+      toast(L('No se pudo guardar el cambio', 'Could not save the change'));
+      return;
     }
-    setOwned((o) => [...o, { ...c, lang: l }]);
-    setFresh(c.id);
-    setSelected(null);
-    toast(L(`${c.name} está en tu carpeta`, `${c.name} is in your binder`), { action: { label: T("Ver carta"), onClick: () => setSelected(c) } });
-  };
-  const dropCard = async (c) => {
-    try { await removeCard(c.id, c.lang); } catch { toast(L('No se pudo quitar la carta', 'Could not remove the card')); return; }
-    setOwned((o) => o.filter((x) => !(x.id === c.id && x.lang === c.lang)));
-    setSelected(null);
-    toast(L(`${c.name} ya no está en tu carpeta`, `${c.name} removed from your binder`));
+    if (!cur && next) {
+      setFresh(c.id);
+      toast(L(`${c.name} está en tu carpeta`, `${c.name} is in your binder`));
+      if (c.setId && !c.setId.startsWith('local') && !binderRows.some((b) => b.set_id === c.setId && b.lang === l)) {
+        addBinder(c.setId, l).then(() => setBinderRows((r) => [...r, { set_id: c.setId, lang: l, created_at: new Date().toISOString() }])).catch(() => {});
+      }
+    }
   };
   const createBinder = async (setId, l) => {
     if (!session) { setNewBinder(false); setTimeout(() => openAuth('signup'), 300); return; }
@@ -355,7 +419,7 @@ export default function App() {
       <header className="header">
         <div className="header-in">
           <button className="logo" aria-label="Shiro" onClick={() => go(session ? 'carpeta' : 'inicio')}><Logo size={30} /><Wordmark height={19} /></button>
-          <Nav value={tab} onChange={go} sections={session ? SECTIONS_IN : SECTIONS_OUT} />
+          <Nav value={tab === 'cartas' || tab.startsWith('set:') ? 'explorar' : tab} onChange={go} sections={session ? SECTIONS_IN : SECTIONS_OUT} />
           <span className="spacer" />
           <label className="search">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
@@ -373,7 +437,7 @@ export default function App() {
             <Button size="sm" onClick={() => openAuth('signup')}>{T("Crear cuenta")}</Button>
           </>)}
         </div>
-        {!session && <div className="mobile-tabs"><Nav value={tab} onChange={go} sections={SECTIONS_OUT} /></div>}
+        {!session && <div className="mobile-tabs"><Nav value={tab === 'cartas' || tab.startsWith('set:') ? 'explorar' : tab} onChange={go} sections={SECTIONS_OUT} /></div>}
       </header>
 
       <main className="main">
@@ -437,6 +501,7 @@ export default function App() {
             <section className="collection" ref={gridRef}>
               <Shelf binderRows={binderRows} owned={owned} onOpenBinder={openBinder} onNew={() => setNewBinder(true)} />
             </section>
+            <CollectionStats owned={owned} onOpen={setSelected} />
           </>
         )}
 
@@ -448,7 +513,16 @@ export default function App() {
         {tab.startsWith('guia:') && <GuidePage id={tab.slice(5)} go={go} onOpenGuide={(id) => go('guia:' + id)} />}
         {tab.startsWith('legal:') && <LegalPage doc={tab.slice(6)} />}
         {tab === 'tiendas' && <Shops />}
-        {tab === 'cartas' && <CardSearch owned={owned} query={query} setQuery={setQuery} onOpenCard={openCard} lang={lang} />}
+        {(tab === 'explorar' || tab === 'cartas') && (
+          <Explore mode={tab === 'explorar' ? 'sets' : 'cartas'} setMode={(m) => go(m === 'sets' ? 'explorar' : 'cartas')} lang={lang} owned={owned}
+            query={query} setQuery={setQuery} pokemon={pokemon} onClearPokemon={() => setPokemon(null)} onOpenCard={openCard} onOpenSet={openSet} />
+        )}
+        {tab.startsWith('set:') && (() => {
+          const [, sid, sl] = tab.split(':');
+          return <SetPage key={tab} setId={sid} lang={sl || 'en'} owned={owned} session={session} onOpenCard={openCard}
+            onLang={(l) => go(`set:${sid}:${l}`)} onBack={() => go('explorar')}
+            hasBinder={binderRows.some((b) => b.set_id === sid && b.lang === sl)} onAddBinder={createBinder} />;
+        })()}
         {tab === 'pro' && <ProPage />}
         {tab === 'ajustes' && <Settings key={profile?.username} me={ME} go={go} onLogout={logout} lang={lang} setLang={setLang} onSaveProfile={saveProfile} />}
         {tab === 'perfil' && <Profile me={ME} owned={owned} posts={posts} scansLeft={scansLeft} onOpenCard={openCard} go={go} />}
@@ -462,10 +536,12 @@ export default function App() {
 
       <NewBinderSheet open={newBinder} onOpenChange={setNewBinder} onCreate={createBinder} defaultLang={lang === 'en' ? 'en' : 'es'} />
       <Sheet wide open={!!selected} onOpenChange={(o) => { if (!o) setSelected(null); }}>
-        <CardDetail c={selected ?? lastSel.current} onAdd={(selected ?? lastSel.current).tcg && !isOwned(selected ?? lastSel.current) ? addCard : null} onRemove={session && isOwned(selected ?? lastSel.current) ? dropCard : null} />
+        <CardDetail c={withOwned(selected ?? lastSel.current)} onCopies={changeCopies} onExplore={(q) => { setSelected(null); q.setId ? openSet(q.setId, (selected ?? lastSel.current).lang) : openPokemon(q); }} />
       </Sheet>
       <Sheet open={scanOpen} onOpenChange={setScanOpen}>
-        <Scanner key={scanKey} owned={owned} onSave={save} onClose={() => setScanOpen(false)} />
+        <Scanner key={scanKey} lang={lang} onClose={() => setScanOpen(false)}
+          onPick={(id, l) => { setScanOpen(false); setTimeout(() => openCard(id, l), 250); }}
+          onSearch={(name) => { setScanOpen(false); setPokemon(null); setQuery(name || ''); go('cartas'); }} />
       </Sheet>
       <Toaster theme="dark" position="bottom-center" toastOptions={{ style: { fontFamily: 'Geist, system-ui, sans-serif', background: '#1b1c22', border: '1px solid rgba(255,255,255,.1)', color: '#f4f4f6' } }} />
     </>

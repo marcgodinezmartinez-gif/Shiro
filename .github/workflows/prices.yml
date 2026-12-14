@@ -1,0 +1,21 @@
+name: Precios diarios
+
+on:
+  schedule:
+    - cron: '17 4 * * *'   # cada día a las 04:17 UTC
+  workflow_dispatch: {}     # y a mano desde la pestaña Actions
+
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Guardar precios del día
+        run: node scripts/update-prices.mjs
+        env:
+          SUPABASE_URL: https://ommuqnczpgaaoxphrufu.supabase.co
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}

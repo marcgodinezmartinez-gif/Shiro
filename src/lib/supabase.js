@@ -50,20 +50,68 @@ export async function updateProfile(userId, patch) {
 
 // ---------- Colección ----------
 export async function getCollection() {
-  const { data, error } = await supabase.from('collection_items').select('card_id, lang, set_id, qty, grade, added_at').order('added_at');
+  const { data, error } = await supabase.from('collection_items').select('card_id, lang, set_id, variant, qty, grade, added_at').order('added_at');
   if (error) throw error;
   return data;
 }
 
 export async function addCards(items) {
-  // items: [{ card_id, lang?, set_id?, grade? }]
-  const { error } = await supabase.from('collection_items').upsert(items, { onConflict: 'user_id,card_id,lang', ignoreDuplicates: true });
+  // items: [{ card_id, lang?, set_id?, variant?, qty?, grade? }]
+  const { error } = await supabase.from('collection_items').upsert(items, { onConflict: 'user_id,card_id,lang,variant', ignoreDuplicates: true });
+  if (error) throw error;
+}
+
+export async function setCopies({ card_id, lang, variant, set_id, qty }) {
+  if (qty <= 0) {
+    const { error } = await supabase.from('collection_items').delete().eq('card_id', card_id).eq('lang', lang).eq('variant', variant);
+    if (error) throw error;
+    return;
+  }
+  const { error } = await supabase.from('collection_items')
+    .upsert({ card_id, lang, variant, set_id, qty }, { onConflict: 'user_id,card_id,lang,variant' });
   if (error) throw error;
 }
 
 export async function removeCard(cardId, lang) {
   const { error } = await supabase.from('collection_items').delete().eq('card_id', cardId).eq('lang', lang);
   if (error) throw error;
+}
+
+// ---------- Precios (los rellena la tarea diaria) ----------
+export async function getLatestPrices(ids) {
+  if (!ids.length) return [];
+  const out = [];
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await supabase.from('card_prices_latest').select('card_id, day, cm_trend, cm_trend_holo, cm_avg30, tcp_market').in('card_id', ids.slice(i, i + 150));
+    if (error) throw error;
+    out.push(...data);
+  }
+  return out;
+}
+
+export async function getSetPrices(setId) {
+  const { data, error } = await supabase.from('card_prices_latest').select('card_id, day, cm_trend, cm_trend_holo, cm_avg30, tcp_market').eq('set_id', setId);
+  if (error) throw error;
+  return data;
+}
+
+export async function getPriceHistory(cardId, days = 180) {
+  const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const { data, error } = await supabase.from('card_prices').select('day, cm_trend, cm_trend_holo, tcp_market').eq('card_id', cardId).gte('day', since).order('day');
+  if (error) throw error;
+  return data;
+}
+
+export async function getHistoryFor(ids, days = 90) {
+  if (!ids.length) return [];
+  const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const out = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase.from('card_prices').select('card_id, day, cm_trend, cm_trend_holo').in('card_id', ids.slice(i, i + 100)).gte('day', since).limit(20000);
+    if (error) throw error;
+    out.push(...data);
+  }
+  return out;
 }
 
 // ---------- Carpetas (una por set e idioma) ----------

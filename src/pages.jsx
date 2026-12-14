@@ -332,7 +332,7 @@ export function Forum({ me, uid }) {
 
 /* ---------- Perfil ---------- */
 export function Profile({ me, owned, posts, scansLeft, onOpenCard, go }) {
-  const total = owned.reduce((a, c) => a + c.raw, 0);
+  const total = owned.reduce((a, c) => a + (c.worth ?? c.raw ?? 0), 0);
   const mine = posts.filter((p) => p.mine);
   const show = useMemo(() => [...owned].sort((a, b) => (b.p10 ?? 0) - (a.p10 ?? 0)).slice(0, 3), [owned]);
   const pikas = owned.filter((c) => c.pika).length;
