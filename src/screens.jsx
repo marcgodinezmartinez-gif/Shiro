@@ -15,6 +15,7 @@ import { GUIDES, LEGAL } from './content.js';
 import { signInWithPassword, signUp, resendConfirmation, sendPasswordReset, setNewPassword, usernameAvailable } from './lib/supabase.js';
 import { searchCards } from './lib/tcgdex.js';
 import { LangChips } from './binders.jsx';
+import { Welcome } from './welcome.jsx';
 
 /* ---------- Texto largo ---------- */
 export function Article({ blocks }) {
@@ -143,27 +144,7 @@ export function Landing({ onSignup, onLogin, onTryScan, onOpenGuide }) {
   const fan = [['pika033', 'Pikachu'], ['zorua', 'Zorua de Hisui'], ['pikaex', 'Pikachu ex']];
   return (
     <div className="landing">
-      <section className="l-hero">
-        <div className="l-copy">
-          <h1 className="l-title">{T("Escanea tus cartas. Descubre cuánto valen.")}</h1>
-          <p className="l-sub">{T("Haz una foto y te decimos qué carta es, su precio y su nota estimada. Guarda tu colección y pregunta a otros coleccionistas antes de comprar.")}</p>
-          <div className="hero-actions">
-            <Button size="lg" onClick={onSignup}>{T("Crear cuenta gratis")}</Button>
-            <Button size="lg" variant="secondary" onClick={onTryScan}>{T("Probar el escáner")}</Button>
-          </div>
-          <p className="l-small">{T("¿Ya tienes cuenta?")} <button className="link inline" onClick={onLogin}>{T("Entrar")}</button></p>
-        </div>
-        <div className="l-fan">
-          {fan.map(([id, name], i) => (
-            <motion.div key={id} className="l-fan-slot" style={{ zIndex: i === 1 ? 2 : 1 }} initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.08, duration: 0.6, ease: EASE }}>
-              <div className="l-fan-card" style={{ '--i': i - 1 }}><HoloCard c={{ id, name, src: img(id) }} tilt={18} intro={i === 1} /></div>
-            </motion.div>
-          ))}
-          <motion.div className="l-price" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.6, duration: 0.4, ease: EASE }}>
-            <span>{T("Zorua de Hisui AR")}</span><b>{T("47 € en PSA 10")}</b>
-          </motion.div>
-        </div>
-      </section>
+      <Welcome onSignup={onSignup} onLogin={onLogin} onTryScan={onTryScan} />
 
       <section className="l-how">
         <div className="l-how-item">
