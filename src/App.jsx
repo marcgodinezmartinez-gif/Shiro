@@ -11,7 +11,7 @@ import { T, L, LOCALE } from './i18n.js';
 import { Avatar, Button, HoloCard, Icon, Logo, Wordmark, Sheet, eur, reduced } from './ui.jsx';
 import { Community, Forum, News, Profile, SEED_POSTS } from './pages.jsx';
 import { setLangGlobal, LANG } from './i18n.js';
-import { supabase, getProfile, updateProfile, getCollection, addCards, setCopies, getPriceHistory, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, getFollowingIds, signOut, ago } from './lib/supabase.js';
+import { supabase, getProfile, updateProfile, getCollection, addCards, setCopies, getPriceHistory, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, getFollowingIds, deletePost, exportMyData, deleteMyAccount, signOut, ago } from './lib/supabase.js';
 import { getCard, langName, langTag, VARIANTS, variantPrice } from './lib/tcgdex.js';
 import { BinderView, NewBinderSheet, Shelf } from './binders.jsx';
 import { Explore, SetPage } from './explore.jsx';
@@ -308,13 +308,41 @@ export default function App() {
   // ---------- Comunidad ----------
   const toPost = (r) => ({
     id: r.id, db: true, userId: r.user_id, who: r.author?.display_name || r.author?.username || 'Coleccionista', handle: r.author?.username || '',
-    when: ago(r.created_at, lang), text: r.body, cards: r.card_ids, tag: r.tag, comments: 0,
+    when: ago(r.created_at, lang), text: r.body, cards: r.card_ids, tag: r.tag, comments: r.post_comments?.[0]?.count ?? 0,
+    uid: user?.id, onAuth: () => openAuth('signup'), onDelete: (id) => removePost(id),
     likes: r.post_likes.length, liked: !!user && r.post_likes.some((l) => l.user_id === user.id), mine: !!user && r.user_id === user.id,
     onLike: (v) => {
       if (!user) { openAuth('signup'); return; }
       setLike(r.id, v).catch(() => toast(L('No se pudo guardar el me gusta', 'Could not save the like')));
     },
   });
+  const removePost = (id) => toast(L('¿Borrar esta publicación?', 'Delete this post?'), {
+    description: L('No se puede deshacer.', 'This can’t be undone.'),
+    action: { label: L('Borrar', 'Delete'), onClick: async () => {
+      try { await deletePost(id); setDbPosts((ps) => ps.filter((p) => p.id !== id)); toast(L('Publicación borrada', 'Post deleted')); }
+      catch { toast(L('No se pudo borrar', 'Could not delete')); }
+    } },
+  });
+  const downloadData = async () => {
+    try {
+      const data = await exportMyData(user.id);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: `shiro-mis-datos-${new Date().toISOString().slice(0, 10)}.json` });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { toast(L('No se pudieron descargar tus datos', 'Could not download your data')); }
+  };
+  const deleteAccount = async () => {
+    try {
+      await deleteMyAccount(user.id);
+      go('inicio');
+      toast(L('Tu cuenta y todos tus datos se han borrado', 'Your account and all your data have been deleted'));
+      return true;
+    } catch (e) {
+      toast(L('No se pudo borrar la cuenta', 'Could not delete the account'), { description: e?.message });
+      return false;
+    }
+  };
   const loadPosts = () => getPosts().then((rows) => setDbPosts(rows.map(toPost))).catch(() => {});
   const [followingIds, setFollowingIds] = useState([]);
   useEffect(() => {
@@ -546,7 +574,7 @@ export default function App() {
             hasBinder={binderRows.some((b) => b.set_id === sid && b.lang === sl)} onAddBinder={createBinder} />;
         })()}
         {tab === 'pro' && <ProPage />}
-        {tab === 'ajustes' && <Settings key={profile?.username} me={ME} profile={profile} go={go} onLogout={logout} lang={lang} setLang={setLang} onSaveProfile={saveProfile} />}
+        {tab === 'ajustes' && <Settings key={profile?.username} me={ME} profile={profile} onDownload={downloadData} onDeleteAccount={deleteAccount} go={go} onLogout={logout} lang={lang} setLang={setLang} onSaveProfile={saveProfile} />}
 
        </motion.div>
        </AnimatePresence>

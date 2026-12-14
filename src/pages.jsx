@@ -11,6 +11,7 @@ import { Avatar, Button, EASE, HoloCard, Icon, Sheet, eur, img } from './ui.jsx'
 import { Input } from '@base-ui/react/input';
 import { getThreads, getReplies, createReply, createThread, setVote, ago } from './lib/supabase.js';
 import { getCard } from './lib/tcgdex.js';
+import { getComments, addComment, deleteComment } from './lib/supabase.js';
 import { LANG } from './i18n.js';
 
 /* ---------- Comunidad ---------- */
@@ -23,6 +24,8 @@ export const SEED_POSTS = [
 
 export function Post({ p, onOpenCard, onOpenUser }) {
   const [liked, setLiked] = useState(!!p.liked);
+  const [open, setOpen] = useState(false);
+  const [count, setCount] = useState(p.comments ?? 0);
   const base = p.likes - (p.liked ? 1 : 0);
   const toggle = () => { const next = !liked; setLiked(next); p.onLike?.(next); };
   return (
@@ -52,9 +55,60 @@ export function Post({ p, onOpenCard, onOpenUser }) {
           <motion.span animate={liked ? { scale: [1, 1.3, 1] } : { scale: 1 }} transition={{ duration: 0.35 }} style={{ display: 'grid' }}><Icon.heart fill={liked ? 'currentColor' : 'none'} /></motion.span>
           <NumberFlow value={base + (liked ? 1 : 0)} />
         </button>
-        <button className="action"><Icon.chat /><span>{p.comments}</span></button>
+        <button className={clsx('action', open && 'is-on')} onClick={() => setOpen((o) => !o)} aria-expanded={open}><Icon.chat /><span>{count}</span><span className="sr">{L('comentarios', 'comments')}</span></button>
+        {p.mine && p.onDelete && <button className="action action-end" onClick={() => p.onDelete(p.id)}>{L('Borrar', 'Delete')}</button>}
       </footer>
+      {open && <Comments p={p} onCount={setCount} onOpenUser={onOpenUser} />}
     </motion.article>
+  );
+}
+
+function Comments({ p, onCount, onOpenUser }) {
+  const [list, setList] = useState(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!p.db) { setList([]); return; }
+    getComments(p.id).then(setList).catch(() => setList([]));
+  }, [p.id]);
+  const send = async (e) => {
+    e.preventDefault();
+    if (!p.uid) { p.onAuth?.(); return; }
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      const c = await addComment(p.id, text.trim());
+      setList((l) => [...(l ?? []), c]); onCount((n) => n + 1); setText('');
+    } catch { toast(L('No se pudo comentar', 'Could not comment')); }
+    setBusy(false);
+  };
+  const remove = async (id) => {
+    try { await deleteComment(id); setList((l) => l.filter((c) => c.id !== id)); onCount((n) => Math.max(0, n - 1)); }
+    catch { toast(L('No se pudo borrar', 'Could not delete')); }
+  };
+  if (!p.db) return <p className="comments-note">{L('Esta publicación es de ejemplo y no admite comentarios.', 'This is a sample post and can’t be commented on.')}</p>;
+  return (
+    <div className="comments">
+      {list === null && <p className="comments-note">{L('Cargando comentarios…', 'Loading comments…')}</p>}
+      {list?.map((c) => {
+        const name = c.author?.display_name || c.author?.username || 'Coleccionista';
+        return (
+          <div className="comment" key={c.id}>
+            <Avatar name={name} size={28} />
+            <div>
+              <b>{c.author?.username && onOpenUser ? <button className="name-link" onClick={() => onOpenUser(c.author.username)}>{name}</button> : name}</b>
+              <span className="comment-when">{ago(c.created_at, LANG)}</span>
+              <p>{c.body}</p>
+              {(c.user_id === p.uid || p.mine) && <button className="text-btn comment-del" onClick={() => remove(c.id)}>{L('Borrar', 'Delete')}</button>}
+            </div>
+          </div>
+        );
+      })}
+      <form className="comment-form" onSubmit={send}>
+        <Input className="input" value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} placeholder={p.uid ? L('Escribe un comentario', 'Write a comment') : L('Crea tu cuenta para comentar', 'Create an account to comment')} onFocus={() => { if (!p.uid) p.onAuth?.(); }} aria-label={L('Comentario', 'Comment')} />
+        <Button size="sm" type="submit" disabled={!text.trim() || busy}>{L('Enviar', 'Send')}</Button>
+      </form>
+    </div>
   );
 }
 

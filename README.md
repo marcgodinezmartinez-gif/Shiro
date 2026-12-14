@@ -44,6 +44,8 @@ Cada `git push` a `main` vuelve a publicar la web sola.
 
 7. **Perfiles y seguir:** ejecuta `0004_perfiles_seguir.sql`.
 
+8. **Comentarios y borrar cuenta:** ejecuta `0005_comentarios_cuenta.sql`.
+
 La URL y la clave publicable ya van en el código (`src/lib/supabase.js`) y también se pueden poner como variables en Vercel (ver `.env.example`). Nunca pongas la `service_role` key en el frontend.
 
 ## Estructura

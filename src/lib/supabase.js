@@ -135,7 +135,7 @@ export async function removeBinder(set_id, lang) {
 export async function getPosts({ userId, userIds } = {}) {
   let q = supabase
     .from('posts')
-    .select('id, body, card_ids, tag, created_at, user_id, author:profiles(username, display_name), post_likes(user_id)')
+    .select('id, body, card_ids, tag, created_at, user_id, author:profiles(username, display_name), post_likes(user_id), post_comments(count)')
     .order('created_at', { ascending: false })
     .limit(50);
   if (userId) q = q.eq('user_id', userId);
@@ -259,4 +259,56 @@ export async function getFollowList(userId, kind) {
     .eq(key, userId).order('created_at', { ascending: false }).limit(200);
   if (error) throw error;
   return data.map((r) => r.who).filter(Boolean);
+}
+
+// ---------- Comentarios ----------
+export async function getComments(postId) {
+  const { data, error } = await supabase.from('post_comments')
+    .select('id, body, created_at, user_id, author:profiles(username, display_name)')
+    .eq('post_id', postId).order('created_at').limit(200);
+  if (error) throw error;
+  return data;
+}
+
+export async function addComment(postId, body) {
+  const { data, error } = await supabase.from('post_comments').insert({ post_id: postId, body })
+    .select('id, body, created_at, user_id, author:profiles(username, display_name)').single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteComment(id) {
+  const { error } = await supabase.from('post_comments').delete().eq('id', id);
+  if (error) throw error;
+}
+
+export async function deletePost(id) {
+  const { error } = await supabase.from('posts').delete().eq('id', id);
+  if (error) throw error;
+}
+
+// ---------- Tus datos ----------
+export async function exportMyData(userId) {
+  const q = (t, cols = '*', col = 'user_id') => supabase.from(t).select(cols).eq(col, userId).then(({ data }) => data ?? []);
+  const [profile, collection, binders, posts, comments, likes, threads, replies, votes, following, followers] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', userId).maybeSingle().then(({ data }) => data),
+    q('collection_items'), q('binders'), q('posts'), q('post_comments'), q('post_likes'),
+    q('threads'), q('replies'), q('thread_votes'),
+    q('follows', 'followee, created_at', 'follower'), q('follows', 'follower, created_at', 'followee'),
+  ]);
+  const { data: auth } = await supabase.auth.getUser();
+  return {
+    exported_at: new Date().toISOString(),
+    account: { id: userId, email: auth?.user?.email, created_at: auth?.user?.created_at },
+    profile, collection, binders, posts, comments, likes, forum: { threads, replies, votes }, follows: { following, followers },
+  };
+}
+
+export async function deleteMyAccount(userId) {
+  // Primero las fotos (el almacenamiento no se borra en cascada)
+  const { data: files } = await supabase.storage.from('card-photos').list(userId, { limit: 1000 });
+  if (files?.length) await supabase.storage.from('card-photos').remove(files.map((f) => `${userId}/${f.name}`));
+  const { error } = await supabase.rpc('delete_my_account');
+  if (error) throw error;
+  await supabase.auth.signOut();
 }

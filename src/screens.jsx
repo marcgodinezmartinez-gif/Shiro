@@ -510,7 +510,11 @@ function Toggle({ label, desc, defaultChecked, checked, onChange, disabled }) {
     </label>
   );
 }
-export function Settings({ me, profile, go, onLogout, lang, setLang, onSaveProfile }) {
+export function Settings({ me, profile, go, onLogout, lang, setLang, onSaveProfile, onDownload, onDeleteAccount }) {
+  const [delOpen, setDelOpen] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const word = L('BORRAR', 'DELETE');
   const [name, setName] = useState(me.name);
   const [handle, setHandle] = useState(me.handle);
   const [bio, setBio] = useState(profile?.bio ?? '');
@@ -552,10 +556,26 @@ export function Settings({ me, profile, go, onLogout, lang, setLang, onSaveProfi
       </div>
       <div className="settings-group">
         <h2>{T("Tus datos")}</h2>
-        <div className="setting"><span><b>{T("Descargar mis datos")}</b><span>{T("Tu colección, fotos y publicaciones en un archivo.")}</span></span><Button variant="secondary" size="sm" onClick={() => toast(T("Te lo enviaremos por correo"))}>{T("Descargar")}</Button></div>
+        <div className="setting"><span><b>{T("Descargar mis datos")}</b><span>{L('Tu perfil, colección, carpetas, publicaciones, comentarios y foro en un archivo JSON.', 'Your profile, collection, binders, posts, comments and forum activity in a JSON file.')}</span></span><Button variant="secondary" size="sm" onClick={onDownload}>{T("Descargar")}</Button></div>
         <div className="setting"><span><b>{T("Cerrar sesión")}</b><span>{T("En este dispositivo.")}</span></span><Button variant="secondary" size="sm" onClick={onLogout}>{T("Cerrar sesión")}</Button></div>
-        <div className="setting danger"><span><b>{T("Borrar cuenta")}</b><span>{T("Se borra todo en un máximo de 30 días. No se puede deshacer.")}</span></span><Button variant="secondary" size="sm">{T("Borrar cuenta")}</Button></div>
+        <div className="setting danger"><span><b>{T("Borrar cuenta")}</b><span>{L('Se borra al momento tu cuenta y todo lo que has subido. No se puede deshacer.', 'Your account and everything you uploaded is deleted right away. This can’t be undone.')}</span></span><Button variant="secondary" size="sm" onClick={() => { setConfirm(''); setDelOpen(true); }}>{T("Borrar cuenta")}</Button></div>
       </div>
+      <Sheet open={delOpen} onOpenChange={setDelOpen}>
+        <form className="auth" onSubmit={async (e) => {
+          e.preventDefault();
+          if (confirm.trim().toUpperCase() !== word) return;
+          setDeleting(true);
+          const ok = await onDeleteAccount();
+          setDeleting(false);
+          if (ok) setDelOpen(false);
+        }}>
+          <Drawer.Title className="d-title">{L('Borrar tu cuenta', 'Delete your account')}</Drawer.Title>
+          <Drawer.Description className="d-desc">{L('Se borrarán tu perfil, tu colección, tus carpetas, tus publicaciones, comentarios y temas del foro, y a quién sigues. No hay forma de recuperarlo.', 'Your profile, collection, binders, posts, comments, forum topics and follows will be deleted. There is no way to recover them.')}</Drawer.Description>
+          <Button type="button" variant="secondary" onClick={onDownload}>{L('Descargar mis datos antes', 'Download my data first')}</Button>
+          <label className="field"><span>{L(`Escribe ${word} para confirmar`, `Type ${word} to confirm`)}</span><Input className="input input-lg" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" /></label>
+          <Button type="submit" size="lg" className="btn-danger" disabled={confirm.trim().toUpperCase() !== word || deleting}>{deleting ? L('Borrando…', 'Deleting…') : L('Borrar mi cuenta para siempre', 'Delete my account forever')}</Button>
+        </form>
+      </Sheet>
     </section>
   );
 }
