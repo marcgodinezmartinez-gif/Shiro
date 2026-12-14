@@ -11,12 +11,12 @@ import { T, L, LOCALE } from './i18n.js';
 import { Avatar, Button, HoloCard, Icon, Logo, Wordmark, Sheet, eur, reduced } from './ui.jsx';
 import { Community, Forum, News, Profile, SEED_POSTS } from './pages.jsx';
 import { setLangGlobal, LANG } from './i18n.js';
-import { CollectionBody } from './binder.jsx';
-import { supabase, getProfile, updateProfile, getCollection, addCards, getPosts, createPost, setLike, signOut, ago } from './lib/supabase.js';
-import { getCard } from './lib/tcgdex.js';
+import { supabase, getProfile, updateProfile, getCollection, addCards, removeCard, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, signOut, ago } from './lib/supabase.js';
+import { getCard, langName, langTag } from './lib/tcgdex.js';
+import { BinderView, NewBinderSheet, Shelf } from './binders.jsx';
 import { AccountMenu, BottomBar, CardSearch, CookieBar, Footer, GuidePage, GuidesList, Landing, LegalPage, Onboarding, ProPage, Settings, Shops } from './screens.jsx';
 
-const card = (id, name, num, rarity, raw, p9, p10, grade, pika) => ({ id, name, num, rarity, raw, p9, p10, grade, pika, src: `./img/${id}.jpg` });
+const card = (id, name, num, rarity, raw, p9, p10, grade, pika) => ({ id, name, num, rarity, raw, p9, p10, grade, pika, src: `./img/${id}.jpg`, lang: 'ja', setId: 'local-30th' });
 const START = [
   card('zorua', 'Zorua de Hisui', '122/103', 'Art Rare', 4.3, 14, 47, 9),
   card('pikaex', 'Pikachu ex', '048/103', 'Double Rare', 3.9, 14, 47, 8),
@@ -63,14 +63,14 @@ function Ladder({ c }) {
   );
 }
 
-function CardDetail({ c, onAdd }) {
+function CardDetail({ c, onAdd, onRemove }) {
   const g = c.grade;
   const graded = g >= 10 ? c.p10 : g >= 9 ? c.p9 : null;
   return (
     <div className="detail">
       <div className="detail-art"><HoloCard c={c} tilt={18} /></div>
       <div className="detail-info">
-        <span className="pill">{T(c.rarity)}</span>
+        <div className="pills">{c.rarity && <span className="pill">{T(c.rarity)}</span>}{c.lang && <span className="pill pill-lang" title={langName(c.lang)}>{langTag(c.lang)}</span>}</div>
         <Drawer.Title className="d-title">{T(c.name)}</Drawer.Title>
         <Drawer.Description className="d-desc">{c.tcg ? `${c.set}, ${c.num}.` : <>30th Celebration, {c.num}. {L('Japonés.', 'Japanese.')}</>}</Drawer.Description>
         <Ladder c={c} />
@@ -84,7 +84,8 @@ function CardDetail({ c, onAdd }) {
           </p>
         </div>
         <p className="footnote">{c.tcg ? L('Precio de tendencia en Cardmarket, en euros. Los precios graduados aún no están disponibles para esta carta.', 'Cardmarket trend price, in euros. Graded prices are not available for this card yet.') : T("Ventas de eBay del 11 de diciembre de 2026, en euros.")}</p>
-        {onAdd && <Button size="lg" onClick={() => onAdd(c)}>{L('Añadir a mi carpeta', 'Add to my binder')}</Button>}
+        {onAdd && <Button size="lg" onClick={() => onAdd(c)}>{L(`Añadir a mi carpeta (${langTag(c.lang)})`, `Add to my binder (${langTag(c.lang)})`)}</Button>}
+        {onRemove && <button className="text-btn danger" onClick={() => onRemove(c)}>{L('Quitar de mi carpeta', 'Remove from my binder')}</button>}
       </div>
     </div>
   );
@@ -197,10 +198,17 @@ export default function App() {
   const [scansLeft, setScansLeft] = useState(10);
   const all = [...START, DEMO];
   const ownedRef = useRef(owned); ownedRef.current = owned;
-  const byId = (id) => all.find((c) => c.id === id) ?? ownedRef.current.find((c) => c.id === id);
-  const resolve = async (id) => byId(id) ?? (await getCard(id, LANG).catch(() => null));
-  const openCard = async (id) => {
-    const c = await resolve(id);
+  const [binderRows, setBinderRows] = useState([]);
+  const [binder, setBinder] = useState(null); // { setId, lang } abierta
+  const [newBinder, setNewBinder] = useState(false);
+  const isOwned = (c) => owned.some((o) => o.id === c.id && o.lang === c.lang);
+  const local = (id) => all.find((c) => c.id === id);
+  // Carta por id e idioma: primero la tuya, luego las de ejemplo, luego TCGdex
+  const resolve = async (id, l = LANG) => ownedRef.current.find((c) => c.id === id && c.lang === l)
+    ?? local(id) ?? ownedRef.current.find((c) => c.id === id)
+    ?? (await getCard(id, l).then((c) => c && { ...c, lang: l }).catch(() => null));
+  const openCard = async (id, l) => {
+    const c = await resolve(id, l ?? (id.includes('-') ? LANG : 'ja'));
     if (c) setSelected(c); else toast(L('No se pudo abrir la carta', 'Could not open the card'));
   };
   const go = (t) => { setTab(t); window.scrollTo({ top: 0, behavior: 'auto' }); };
@@ -209,17 +217,27 @@ export default function App() {
   // ---------- Sesión ----------
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, sess) => setUser(sess?.user ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((ev, sess) => {
+      setUser(sess?.user ?? null);
+      if (ev === 'PASSWORD_RECOVERY') { setAuthMode('newpass'); setOnbStep(0); setSignup(true); }
+    });
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  const loadCollection = () => getCollection()
-    .then((rows) => Promise.all(rows.map(async (r) => { const c = await resolve(r.card_id); return c && { ...c, grade: r.grade ?? c.grade }; })))
+  const loadCollection = () => {
+    getBinders().then(setBinderRows).catch(() => {});
+    return getCollection()
+    .then((rows) => Promise.all(rows.map(async (r) => {
+      const l = r.lang ?? 'ja';
+      const c = local(r.card_id) ?? (await getCard(r.card_id, l).catch(() => null));
+      return c && { ...c, lang: l, setId: r.set_id ?? c.setId, grade: r.grade ?? c.grade };
+    })))
     .then((list) => setOwned(list.filter(Boolean)))
     .catch(() => toast(L('No se pudo cargar tu carpeta', 'Could not load your binder')));
+  };
 
   useEffect(() => {
-    if (!user) { setProfile(null); setOwned([]); return; }
+    if (!user) { setProfile(null); setOwned([]); setBinderRows([]); setBinder(null); return; }
     getProfile(user.id).then((p) => {
       setProfile(p);
       if (p && !p.onboarded) { setOnbStep(1); setSignup(true); }
@@ -288,12 +306,36 @@ export default function App() {
       toast(L('Crea tu cuenta para guardar cartas', 'Create an account to save cards'), { description: T("Es gratis y tardas un minuto.") });
       return;
     }
-    if (owned.some((o) => o.id === c.id)) { toast(L(`${c.name} ya está en tu carpeta`, `${c.name} is already in your binder`)); return; }
-    try { await addCards([{ card_id: c.id }]); } catch { toast(L('No se pudo guardar la carta', 'Could not save the card')); return; }
-    setOwned((o) => [...o, c]);
+    const l = c.lang ?? LANG;
+    if (owned.some((o) => o.id === c.id && o.lang === l)) { toast(L(`${c.name} ya está en tu carpeta`, `${c.name} is already in your binder`)); return; }
+    try { await addCards([{ card_id: c.id, lang: l, set_id: c.setId }]); } catch { toast(L('No se pudo guardar la carta', 'Could not save the card')); return; }
+    if (c.setId && !binderRows.some((b) => b.set_id === c.setId && b.lang === l)) {
+      addBinder(c.setId, l).then(() => setBinderRows((r) => [...r, { set_id: c.setId, lang: l, created_at: new Date().toISOString() }])).catch(() => {});
+    }
+    setOwned((o) => [...o, { ...c, lang: l }]);
     setFresh(c.id);
     setSelected(null);
     toast(L(`${c.name} está en tu carpeta`, `${c.name} is in your binder`), { action: { label: T("Ver carta"), onClick: () => setSelected(c) } });
+  };
+  const dropCard = async (c) => {
+    try { await removeCard(c.id, c.lang); } catch { toast(L('No se pudo quitar la carta', 'Could not remove the card')); return; }
+    setOwned((o) => o.filter((x) => !(x.id === c.id && x.lang === c.lang)));
+    setSelected(null);
+    toast(L(`${c.name} ya no está en tu carpeta`, `${c.name} removed from your binder`));
+  };
+  const createBinder = async (setId, l) => {
+    if (!session) { setNewBinder(false); setTimeout(() => openAuth('signup'), 300); return; }
+    try { await addBinder(setId, l); } catch { toast(L('No se pudo crear la carpeta', 'Could not create the binder')); return; }
+    setBinderRows((r) => (r.some((b) => b.set_id === setId && b.lang === l) ? r : [...r, { set_id: setId, lang: l, created_at: new Date().toISOString() }]));
+    setNewBinder(false);
+    openBinder(setId, l);
+  };
+  const openBinder = (setId, l) => { setBinder({ setId, lang: l }); setTab('carpeta'); window.scrollTo({ top: 0, behavior: 'auto' }); };
+  const dropBinder = async () => {
+    const b = binder;
+    try { await removeBinder(b.setId, b.lang); } catch { toast(L('No se pudo quitar la carpeta', 'Could not remove the binder')); return; }
+    setBinderRows((r) => r.filter((x) => !(x.set_id === b.setId && x.lang === b.lang)));
+    setBinder(null);
   };
   const importSample = async () => {
     try { await addCards(START.map((c) => ({ card_id: c.id, grade: c.grade }))); await loadCollection(); toast(L('Cartas de ejemplo añadidas', 'Sample cards added')); }
@@ -337,7 +379,7 @@ export default function App() {
       <main className="main">
        <AnimatePresence mode="wait" initial={false}>
        <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
-        {tab === 'carpeta' && empty && (
+        {tab === 'carpeta' && !binder && empty && (
           <section className="hero empty-hero">
             <div className="hero-copy">
               <p className="eyebrow">{L(`Hola, ${ME.name}`, `Hi, ${ME.name}`)}</p>
@@ -345,14 +387,22 @@ export default function App() {
               <p className="hero-sub">{L('Escanea tu primera carta y empieza a ver lo que vale tu colección.', 'Scan your first card and start seeing what your collection is worth.')}</p>
               <div className="hero-actions">
                 <Button size="lg" onClick={openScan}>{T("Escanear una carta")}</Button>
-                <Button size="lg" variant="secondary" onClick={() => go('cartas')}>{L('Buscar una carta', 'Find a card')}</Button>
+                <Button size="lg" variant="secondary" onClick={() => setNewBinder(true)}>{L('Crear una carpeta', 'Create a binder')}</Button>
                 <Button size="lg" variant="ghost" onClick={importSample}>{L('Añadir cartas de ejemplo', 'Add sample cards')}</Button>
               </div>
             </div>
             <div className="hero-stage"><div className="ghost-stage" aria-hidden="true"><Logo size={72} /></div></div>
           </section>
         )}
-        {tab === 'carpeta' && !empty && (
+        {tab === 'carpeta' && !binder && empty && binderRows.length > 0 && (
+          <section className="collection"><Shelf binderRows={binderRows} owned={owned} onOpenBinder={openBinder} onNew={() => setNewBinder(true)} /></section>
+        )}
+        {tab === 'carpeta' && binder && (
+          <BinderView key={binder.setId} setId={binder.setId} lang={binder.lang} owned={owned} query={query} fresh={fresh}
+            onBack={() => setBinder(null)} onLang={(l) => setBinder((b) => ({ ...b, lang: l }))}
+            onOpenOwned={setSelected} onOpenMissing={(id) => openCard(id, binder.lang)} onRemoveBinder={dropBinder} />
+        )}
+        {tab === 'carpeta' && !binder && !empty && (
           <>
             <section className="hero">
               <div className="hero-copy">
@@ -379,13 +429,13 @@ export default function App() {
                 </div>
                 <div className="thumbs" role="tablist" aria-label={T("Cartas destacadas")}>
                   {featuredList.map((c) => (
-                    <button key={c.id} role="tab" aria-selected={c.id === featured.id} className={clsx('thumb', c.id === featured.id && 'is-on')} onClick={() => setFeatured(c)} aria-label={T(c.name)}><img src={c.src} alt="" /></button>
+                    <button key={c.id + c.lang} role="tab" aria-selected={c.id === featured.id} className={clsx('thumb', c.id === featured.id && 'is-on')} onClick={() => setFeatured(c)} aria-label={T(c.name)}><img src={c.src} alt="" /></button>
                   ))}
                 </div>
               </div>
             </section>
             <section className="collection" ref={gridRef}>
-              <CollectionBody owned={owned} query={query} onOpen={setSelected} fresh={fresh} />
+              <Shelf binderRows={binderRows} owned={owned} onOpenBinder={openBinder} onNew={() => setNewBinder(true)} />
             </section>
           </>
         )}
@@ -410,8 +460,9 @@ export default function App() {
       <CookieBar open={cookies} go={go} onDone={(c) => { setCookies(false); try { localStorage.setItem('cookies', c); } catch {} toast(T(c === 'todas' ? 'Cookies aceptadas' : 'Solo cookies necesarias')); }} />
       <Onboarding open={signup} onOpenChange={setSignup} onFinish={finishSignup} startStep={onbStep} mode={authMode} />
 
+      <NewBinderSheet open={newBinder} onOpenChange={setNewBinder} onCreate={createBinder} defaultLang={lang === 'en' ? 'en' : 'es'} />
       <Sheet wide open={!!selected} onOpenChange={(o) => { if (!o) setSelected(null); }}>
-        <CardDetail c={selected ?? lastSel.current} onAdd={(selected ?? lastSel.current).tcg && !owned.some((o) => o.id === (selected ?? lastSel.current).id) ? addCard : null} />
+        <CardDetail c={selected ?? lastSel.current} onAdd={(selected ?? lastSel.current).tcg && !isOwned(selected ?? lastSel.current) ? addCard : null} onRemove={session && isOwned(selected ?? lastSel.current) ? dropCard : null} />
       </Sheet>
       <Sheet open={scanOpen} onOpenChange={setScanOpen}>
         <Scanner key={scanKey} owned={owned} onSave={save} onClose={() => setScanOpen(false)} />

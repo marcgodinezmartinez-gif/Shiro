@@ -15,8 +15,24 @@ const redirectTo = () => window.location.origin + window.location.pathname;
 export const signInWithProvider = (provider) =>
   supabase.auth.signInWithOAuth({ provider, options: { redirectTo: redirectTo() } });
 
-export const signInWithEmail = (email) =>
-  supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo() } });
+// Registro con usuario, correo y contraseña. Supabase envía un correo para confirmar la cuenta.
+export const signUp = ({ email, password, username }) =>
+  supabase.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo(), data: { username } } });
+
+export const signInWithPassword = ({ email, password }) => supabase.auth.signInWithPassword({ email, password });
+
+export const resendConfirmation = (email) =>
+  supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: redirectTo() } });
+
+export const sendPasswordReset = (email) => supabase.auth.resetPasswordForEmail(email, { redirectTo: redirectTo() });
+
+export const setNewPassword = (password) => supabase.auth.updateUser({ password });
+
+export async function usernameAvailable(u) {
+  const { data, error } = await supabase.rpc('username_available', { u });
+  if (error) return true; // si falla la comprobación, que decida el servidor al registrar
+  return !!data;
+}
 
 export const signOut = () => supabase.auth.signOut();
 
@@ -34,19 +50,36 @@ export async function updateProfile(userId, patch) {
 
 // ---------- Colección ----------
 export async function getCollection() {
-  const { data, error } = await supabase.from('collection_items').select('card_id, qty, grade, added_at').order('added_at');
+  const { data, error } = await supabase.from('collection_items').select('card_id, lang, set_id, qty, grade, added_at').order('added_at');
   if (error) throw error;
   return data;
 }
 
 export async function addCards(items) {
-  // items: [{ card_id, grade? }]
-  const { error } = await supabase.from('collection_items').upsert(items, { onConflict: 'user_id,card_id', ignoreDuplicates: true });
+  // items: [{ card_id, lang?, set_id?, grade? }]
+  const { error } = await supabase.from('collection_items').upsert(items, { onConflict: 'user_id,card_id,lang', ignoreDuplicates: true });
   if (error) throw error;
 }
 
-export async function removeCard(cardId) {
-  const { error } = await supabase.from('collection_items').delete().eq('card_id', cardId);
+export async function removeCard(cardId, lang) {
+  const { error } = await supabase.from('collection_items').delete().eq('card_id', cardId).eq('lang', lang);
+  if (error) throw error;
+}
+
+// ---------- Carpetas (una por set e idioma) ----------
+export async function getBinders() {
+  const { data, error } = await supabase.from('binders').select('set_id, lang, created_at').order('created_at');
+  if (error) throw error;
+  return data;
+}
+
+export async function addBinder(set_id, lang) {
+  const { error } = await supabase.from('binders').upsert({ set_id, lang }, { onConflict: 'user_id,set_id,lang', ignoreDuplicates: true });
+  if (error) throw error;
+}
+
+export async function removeBinder(set_id, lang) {
+  const { error } = await supabase.from('binders').delete().eq('set_id', set_id).eq('lang', lang);
   if (error) throw error;
 }
 

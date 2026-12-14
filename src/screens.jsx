@@ -12,8 +12,9 @@ import clsx from 'clsx';
 import { T, L, LOCALE, LANG } from './i18n.js';
 import { Avatar, Button, EASE, HoloCard, Icon, Logo, Wordmark, Sheet, eur, img } from './ui.jsx';
 import { GUIDES, LEGAL } from './content.js';
-import { signInWithEmail, signInWithProvider } from './lib/supabase.js';
+import { signInWithProvider, signInWithPassword, signUp, resendConfirmation, sendPasswordReset, setNewPassword, usernameAvailable } from './lib/supabase.js';
 import { searchCards } from './lib/tcgdex.js';
+import { LangChips } from './binders.jsx';
 
 /* ---------- Texto largo ---------- */
 export function Article({ blocks }) {
@@ -236,54 +237,192 @@ export function Faq({ items }) {
 }
 
 /* ---------- Registro y bienvenida ---------- */
+const USER_RE = /^[a-z0-9_.]{3,24}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const passProblem = (p) => (p.length < 8 ? L('Mínimo 8 caracteres.', 'At least 8 characters.')
+  : !/[a-zA-Z]/.test(p) || !/\d/.test(p) ? L('Usa letras y al menos un número.', 'Use letters and at least one number.') : null);
+const authError = (e) => {
+  const m = e?.message || '';
+  if (/invalid login credentials/i.test(m)) return L('Correo o contraseña incorrectos.', 'Wrong email or password.');
+  if (/email not confirmed/i.test(m)) return L('Aún no has confirmado tu correo.', 'You haven’t confirmed your email yet.');
+  if (/already registered|already exists/i.test(m)) return L('Ya hay una cuenta con ese correo. Entra o recupera tu contraseña.', 'There is already an account with that email. Log in or reset your password.');
+  if (/rate limit|too many/i.test(m)) return L('Demasiados intentos. Espera un minuto.', 'Too many attempts. Wait a minute.');
+  if (/password/i.test(m)) return L('La contraseña no es válida: usa al menos 8 caracteres con letras y números.', 'Invalid password: use at least 8 characters with letters and numbers.');
+  return m || L('Algo ha fallado. Vuelve a intentarlo.', 'Something went wrong. Try again.');
+};
+
+function PassField({ label, value, onChange, autoComplete, invalid, hint }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <span className="pass-wrap">
+        <Input className={clsx('input input-lg', invalid && 'is-invalid')} type={shown ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete} aria-invalid={invalid || undefined} />
+        <button type="button" className="pass-toggle" onClick={() => setShown((v) => !v)} aria-pressed={shown}>{shown ? L('Ocultar', 'Hide') : L('Mostrar', 'Show')}</button>
+      </span>
+      {hint && <small className={clsx('field-hint', invalid && 'is-error')}>{hint}</small>}
+    </label>
+  );
+}
+
+function AuthForm({ mode, setMode }) {
+  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
+  const [pass, setPass] = useState('');
+  const [pass2, setPass2] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [touched, setTouched] = useState(false);
+  useEffect(() => { setErr(null); setUnconfirmed(false); setTouched(false); }, [mode]);
+
+  const oauth = async () => {
+    setBusy(true);
+    const { error } = await signInWithProvider('google');
+    if (error) { setBusy(false); setErr(authError(error)); }
+  };
+  const u = username.trim().toLowerCase();
+  const mail = email.trim();
+  const pProblem = passProblem(pass);
+  const mismatch = pass2.length > 0 && pass !== pass2;
+
+  const login = async (e) => {
+    e.preventDefault(); setErr(null); setUnconfirmed(false);
+    setBusy(true);
+    const { error } = await signInWithPassword({ email: mail, password: pass });
+    setBusy(false);
+    if (error) { setErr(authError(error)); setUnconfirmed(/email not confirmed/i.test(error.message)); }
+  };
+  const register = async (e) => {
+    e.preventDefault(); setTouched(true); setErr(null);
+    if (!USER_RE.test(u) || !EMAIL_RE.test(mail) || pProblem || pass !== pass2) return;
+    setBusy(true);
+    if (!(await usernameAvailable(u))) { setBusy(false); setErr(L(`El usuario «${u}» ya existe. Prueba con otro.`, `The username "${u}" is taken. Try another.`)); return; }
+    const { data, error } = await signUp({ email: mail, password: pass, username: u });
+    setBusy(false);
+    if (error) { setErr(authError(error)); return; }
+    // Supabase no avisa si el correo ya existía: en ese caso no devuelve identidades
+    if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      setErr(L('Ya hay una cuenta con ese correo. Entra o recupera tu contraseña.', 'There is already an account with that email. Log in or reset your password.'));
+      return;
+    }
+    if (!data?.session) setMode('check');
+  };
+  const reset = async (e) => {
+    e.preventDefault(); setErr(null);
+    setBusy(true);
+    const { error } = await sendPasswordReset(mail);
+    setBusy(false);
+    if (error) setErr(authError(error)); else setMode('resetSent');
+  };
+  const resend = async () => {
+    setBusy(true);
+    const { error } = await resendConfirmation(mail);
+    setBusy(false);
+    if (error) setErr(authError(error)); else toast(L('Te hemos vuelto a enviar el correo', 'We sent the email again'));
+  };
+
+  if (mode === 'check' || mode === 'resetSent') {
+    return (
+      <>
+        <Drawer.Title className="d-title">{L('Revisa tu correo', 'Check your email')}</Drawer.Title>
+        <div className="sent">
+          <p>{mode === 'check'
+            ? L(`Te hemos enviado un enlace a ${mail} para confirmar tu cuenta. Ábrelo y entrarás directamente.`, `We sent a link to ${mail} to confirm your account. Open it and you'll be logged in.`)
+            : L(`Si hay una cuenta con ${mail}, te llegará un enlace para elegir una contraseña nueva.`, `If there's an account for ${mail}, you'll get a link to choose a new password.`)}</p>
+          <p className="muted">{L('Si no lo ves en unos minutos, mira en la carpeta de spam.', 'If you don’t see it in a few minutes, check your spam folder.')}</p>
+          {mode === 'check' && <Button variant="secondary" size="md" disabled={busy} onClick={resend}>{L('Reenviar el correo', 'Resend the email')}</Button>}
+          <button className="text-btn" onClick={() => setMode('login')}>{L('Volver a entrar', 'Back to log in')}</button>
+        </div>
+      </>
+    );
+  }
+
+  if (mode === 'reset') {
+    return (
+      <form className="auth" onSubmit={reset} noValidate>
+        <Drawer.Title className="d-title">{L('Recuperar contraseña', 'Reset your password')}</Drawer.Title>
+        <Drawer.Description className="d-desc">{L('Te enviaremos un enlace para elegir una nueva.', 'We’ll email you a link to choose a new one.')}</Drawer.Description>
+        <label className="field"><span>{T("Correo")}</span><Input className="input input-lg" type="email" autoComplete="email" placeholder={T("tu@correo.com")} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+        {err && <p className="form-error" role="alert">{err}</p>}
+        <Button size="lg" type="submit" disabled={busy || !EMAIL_RE.test(mail)}>{L('Enviar enlace', 'Send link')}</Button>
+        <button type="button" className="text-btn" onClick={() => setMode('login')}>{L('Volver a entrar', 'Back to log in')}</button>
+      </form>
+    );
+  }
+
+  const isLogin = mode === 'login';
+  return (
+    <form className="auth" onSubmit={isLogin ? login : register} noValidate>
+      <Drawer.Title className="d-title">{isLogin ? L('Entra en Shiro', 'Log in to Shiro') : T("Crea tu cuenta")}</Drawer.Title>
+      <Drawer.Description className="d-desc">{isLogin ? L('Con tu correo y tu contraseña.', 'With your email and password.') : T("Gratis. Sin tarjeta.")}</Drawer.Description>
+      <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={oauth}><GoogleMark />{T("Continuar con Google")}</Button>
+      <div className="or">{T("o con tu correo")}</div>
+      {!isLogin && (
+        <label className="field">
+          <span>{L('Usuario', 'Username')}</span>
+          <Input className={clsx('input input-lg', touched && !USER_RE.test(u) && 'is-invalid')} autoComplete="username" placeholder="marc_tcg" value={username} onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, ''))} />
+          <small className={clsx('field-hint', touched && !USER_RE.test(u) && 'is-error')}>{L('De 3 a 24 caracteres: letras minúsculas, números, punto o guion bajo.', '3 to 24 characters: lowercase letters, numbers, dot or underscore.')}</small>
+        </label>
+      )}
+      <label className="field"><span>{T("Correo")}</span><Input className={clsx('input input-lg', touched && !EMAIL_RE.test(mail) && 'is-invalid')} type="email" autoComplete="email" placeholder={T("tu@correo.com")} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      <PassField label={L('Contraseña', 'Password')} value={pass} onChange={setPass} autoComplete={isLogin ? 'current-password' : 'new-password'}
+        invalid={!isLogin && touched && !!pProblem} hint={!isLogin ? (pass ? pProblem || L('Contraseña válida.', 'Password looks good.') : L('Mínimo 8 caracteres, con letras y números.', 'At least 8 characters, with letters and numbers.')) : null} />
+      {!isLogin && (
+        <PassField label={L('Repite la contraseña', 'Repeat the password')} value={pass2} onChange={setPass2} autoComplete="new-password"
+          invalid={mismatch || (touched && pass !== pass2)} hint={mismatch || (touched && pass !== pass2) ? L('Las contraseñas no coinciden.', 'Passwords don’t match.') : null} />
+      )}
+      {err && <p className="form-error" role="alert">{err}</p>}
+      {unconfirmed && <Button type="button" variant="secondary" size="md" disabled={busy} onClick={resend}>{L('Reenviar el correo de confirmación', 'Resend confirmation email')}</Button>}
+      <Button size="lg" type="submit" disabled={busy || !EMAIL_RE.test(mail) || !pass}>{isLogin ? L('Entrar', 'Log in') : L('Crear cuenta', 'Create account')}</Button>
+      <div className="auth-links">
+        {isLogin && <button type="button" className="text-btn" onClick={() => setMode('reset')}>{L('He olvidado mi contraseña', 'I forgot my password')}</button>}
+        <button type="button" className="text-btn" onClick={() => setMode(isLogin ? 'signup' : 'login')}>{isLogin ? L('¿No tienes cuenta? Créala', 'No account? Create one') : L('¿Ya tienes cuenta? Entra', 'Have an account? Log in')}</button>
+      </div>
+      {!isLogin && <p className="footnote center">{T("Al continuar aceptas el aviso legal y la política de privacidad.")}</p>}
+    </form>
+  );
+}
+
+// Tras abrir el enlace de recuperación: elegir contraseña nueva
+function NewPassword({ onDone }) {
+  const [pass, setPass] = useState('');
+  const [pass2, setPass2] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const problem = passProblem(pass);
+  const save = async (e) => {
+    e.preventDefault();
+    if (problem || pass !== pass2) return;
+    setBusy(true);
+    const { error } = await setNewPassword(pass);
+    setBusy(false);
+    if (error) setErr(authError(error)); else { toast(L('Contraseña cambiada', 'Password changed')); onDone(); }
+  };
+  return (
+    <form className="auth" onSubmit={save} noValidate>
+      <Drawer.Title className="d-title">{L('Elige una contraseña nueva', 'Choose a new password')}</Drawer.Title>
+      <PassField label={L('Contraseña nueva', 'New password')} value={pass} onChange={setPass} autoComplete="new-password" invalid={!!pass && !!problem} hint={pass ? problem || L('Contraseña válida.', 'Password looks good.') : L('Mínimo 8 caracteres, con letras y números.', 'At least 8 characters, with letters and numbers.')} />
+      <PassField label={L('Repite la contraseña', 'Repeat the password')} value={pass2} onChange={setPass2} autoComplete="new-password" invalid={!!pass2 && pass !== pass2} hint={pass2 && pass !== pass2 ? L('Las contraseñas no coinciden.', 'Passwords don’t match.') : null} />
+      {err && <p className="form-error" role="alert">{err}</p>}
+      <Button size="lg" type="submit" disabled={busy || !!problem || pass !== pass2}>{L('Guardar contraseña', 'Save password')}</Button>
+    </form>
+  );
+}
+
 export function Onboarding({ open, onOpenChange, onFinish, startStep = 0, mode = 'signup' }) {
   const [step, setStep] = useState(startStep);
-  const [sent, setSent] = useState(false);
-  const [busy, setBusy] = useState(false);
-  React.useEffect(() => { if (open) setStep(startStep); }, [open, startStep]);
-  const oauth = async (provider) => {
-    setBusy(true);
-    const { error } = await signInWithProvider(provider);
-    if (error) { setBusy(false); toast(L('No se pudo iniciar sesión', 'Could not sign in'), { description: error.message }); }
-  };
-  const magic = async () => {
-    setBusy(true);
-    const { error } = await signInWithEmail(email.trim());
-    setBusy(false);
-    if (error) toast(L('No se pudo enviar el enlace', 'Could not send the link'), { description: error.message });
-    else setSent(true);
-  };
-  const [email, setEmail] = useState('');
+  const [view, setView] = useState(mode);
+  React.useEffect(() => { if (open) { setStep(startStep); setView(mode); } }, [open, startStep, mode]);
   const [langs, setLangs] = useState(['Japonés']);
   const toggle = (l) => setLangs((ls) => ls.includes(l) ? ls.filter((x) => x !== l) : [...ls, l]);
-  const close = (o) => { onOpenChange(o); if (!o) setTimeout(() => { setStep(startStep); setSent(false); }, 400); };
+  const close = (o) => { onOpenChange(o); if (!o) setTimeout(() => { setStep(startStep); setView(mode); }, 400); };
   return (
     <Sheet open={open} onOpenChange={close}>
-      <div className="steps" aria-hidden="true">{[0, 1, 2].map((i) => <span key={i} className={clsx(i <= step && 'on')} />)}</div>
+      {view !== 'newpass' && <div className="steps" aria-hidden="true">{[0, 1, 2].map((i) => <span key={i} className={clsx(i <= step && 'on')} />)}</div>}
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.22, ease: EASE }}>
-          {step === 0 && (
-            <>
-              <Drawer.Title className="d-title">{mode === 'login' ? L('Entra en Shiro', 'Log in to Shiro') : T("Crea tu cuenta")}</Drawer.Title>
-              <Drawer.Description className="d-desc">{mode === 'login' ? L('Con la misma cuenta que usaste al registrarte.', 'With the same account you signed up with.') : T("Gratis. Sin tarjeta.")}</Drawer.Description>
-              {sent ? (
-                <div className="sent">
-                  <b>{L('Revisa tu correo', 'Check your email')}</b>
-                  <p>{L(`Te hemos enviado un enlace a ${email}. Ábrelo en este dispositivo para entrar.`, `We sent a link to ${email}. Open it on this device to log in.`)}</p>
-                  <Button variant="secondary" size="md" onClick={() => setSent(false)}>{L('Usar otro correo', 'Use another email')}</Button>
-                </div>
-              ) : (
-              <div className="auth">
-                <Button variant="secondary" size="lg" disabled={busy} onClick={() => oauth('google')}><GoogleMark />{T("Continuar con Google")}</Button>
-                <Button variant="secondary" size="lg" disabled={busy} onClick={() => oauth('apple')}><AppleMark />{T("Continuar con Apple")}</Button>
-                <div className="or">{T("o con tu correo")}</div>
-                <label className="field"><span>{T("Correo")}</span><Input className="input input-lg" type="email" placeholder={T("tu@correo.com")} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-                <Button size="lg" disabled={busy || !/.+@.+\..+/.test(email)} onClick={magic}>{L('Enviarme un enlace', 'Email me a link')}</Button>
-                <p className="footnote center">{T("Al continuar aceptas el aviso legal y la política de privacidad.")}</p>
-              </div>
-              )}
-            </>
-          )}
+        <motion.div key={step + view} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.22, ease: EASE }}>
+          {step === 0 && (view === 'newpass' ? <NewPassword onDone={() => close(false)} /> : <AuthForm mode={view} setMode={setView} />)}
           {step === 1 && (
             <>
               <Drawer.Title className="d-title">{T("¿En qué idiomas coleccionas?")}</Drawer.Title>
@@ -302,7 +441,7 @@ export function Onboarding({ open, onOpenChange, onFinish, startStep = 0, mode =
             <div className="welcome">
               <span className="app-icon big" aria-hidden="true"><Logo size={88} /></span>
               <Drawer.Title className="d-title center">{T("Todo listo")}</Drawer.Title>
-              <Drawer.Description className="d-desc center">{T("Escanea tu primera carta y empieza tu carpeta. Tienes 10 escaneos gratis cada mes.")}</Drawer.Description>
+              <Drawer.Description className="d-desc center">{L('Crea una carpeta para cada set que coleccionas y ve llenándola. Tienes 10 escaneos gratis cada mes.', 'Create a binder for each set you collect and start filling it. You get 10 free scans every month.')}</Drawer.Description>
               <Button size="lg" className="full" onClick={() => { close(false); onFinish(langs); }}>{T("Ir a mi carpeta")}</Button>
             </div>
           )}
@@ -312,7 +451,6 @@ export function Onboarding({ open, onOpenChange, onFinish, startStep = 0, mode =
   );
 }
 const GoogleMark = () => <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.6 3.8-5.4 3.8-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.3 14.6 2.3 12 2.3 6.7 2.3 2.4 6.6 2.4 12s4.3 9.7 9.6 9.7c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6z" /></svg>;
-const AppleMark = () => <svg width="16" height="18" viewBox="0 0 17 20" fill="currentColor" aria-hidden="true"><path d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 4.8 2 5.8 1.1 7.3c-1.9 3.2-.5 8 1.3 10.6.9 1.3 1.9 2.7 3.3 2.6 1.3-.1 1.8-.9 3.4-.9s2 .9 3.4.8c1.4 0 2.3-1.3 3.2-2.6 1-1.5 1.4-2.9 1.4-3 0 0-2.8-1.1-2.9-4.2zM11.5 3c.7-.9 1.2-2 1.1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.1.1 2.3-.6 3-1.5z" /></svg>;
 
 /* ---------- Pro ---------- */
 const PRO_FAQ = [
@@ -425,7 +563,9 @@ const SET = [
 export function CardSearch({ owned, query, setQuery, onOpenCard, lang }) {
   const [show, setShow] = useState('todas');
   const [res, setRes] = useState({ q: '', list: [], state: 'idle' });
+  const [cl, setCl] = useState(lang === 'en' ? 'en' : 'es');
   const has = new Set(owned.map((c) => c.id));
+  const hasL = new Set(owned.map((c) => `${c.id}|${c.lang}`));
   const q = query.trim();
   const remote = q.length >= 2 && !/^\d+(\/\d+)?$/.test(q);
   useEffect(() => {
@@ -433,17 +573,18 @@ export function CardSearch({ owned, query, setQuery, onOpenCard, lang }) {
     const ctl = new AbortController();
     setRes((r) => ({ ...r, state: 'loading' }));
     const t = setTimeout(() => {
-      searchCards(q, lang, ctl.signal)
+      searchCards(q, cl, ctl.signal)
         .then((list) => setRes({ q, list, state: 'done' }))
         .catch((e) => { if (e.name !== 'AbortError') setRes({ q, list: [], state: 'error' }); });
     }, 300);
     return () => { clearTimeout(t); ctl.abort(); };
-  }, [q, lang, remote]);
+  }, [q, cl, remote]);
 
   const ql = q.toLowerCase();
   const local = SET.filter(([n, name, id]) => (!ql || name.toLowerCase().includes(ql) || n.includes(ql))
     && (show === 'todas' || (show === 'tengo' ? has.has(id) : !has.has(id))));
-  const found = res.list.filter((c) => show === 'todas' || (show === 'tengo' ? has.has(c.id) : !has.has(c.id)));
+  const own = (c) => hasL.has(`${c.id}|${cl}`);
+  const found = res.list.filter((c) => show === 'todas' || (show === 'tengo' ? own(c) : !own(c)));
 
   return (
     <section className="page">
@@ -466,6 +607,7 @@ export function CardSearch({ owned, query, setQuery, onOpenCard, lang }) {
           </Tabs.List>
         </Tabs.Root>
       </div>
+      {remote && <LangChips value={cl} onChange={setCl} label={L('Idioma de las cartas', 'Card language')} />}
       {remote ? (
         res.state === 'error'
           ? <div className="empty"><b>{L('No se pudo buscar', 'Search failed')}</b><p>{L('Revisa tu conexión y vuelve a intentarlo.', 'Check your connection and try again.')}</p></div>
@@ -478,9 +620,9 @@ export function CardSearch({ owned, query, setQuery, onOpenCard, lang }) {
                   <p className="result-count" aria-live="polite">{L(`${found.length} cartas`, `${found.length} cards`)}{res.list.length === 60 ? L(' (las 60 primeras: afina la búsqueda)', ' (first 60: narrow your search)') : ''}</p>
                   <div className={clsx('grid', res.state === 'loading' && 'is-stale')}>
                     {found.map((c) => (
-                      <button key={c.id} className="tile" onClick={() => onOpenCard(c.id)}>
+                      <button key={c.id} className="tile" onClick={() => onOpenCard(c.id, cl)}>
                         <HoloCard c={c} tilt={12} />
-                        {has.has(c.id) && <span className="tile-new">{T("La tienes")}</span>}
+                        {own(c) && <span className="tile-new">{T("La tienes")}</span>}
                         <span className="tile-meta"><span>{c.name}</span><b>{c.localId}</b></span>
                       </button>
                     ))}
@@ -493,7 +635,7 @@ export function CardSearch({ owned, query, setQuery, onOpenCard, lang }) {
         : (
           <div className="grid">
             {local.map(([n, name, id]) => (
-              <button key={n} className={clsx('tile', !has.has(id) && 'is-missing')} onClick={() => id && onOpenCard(id)} disabled={!id}>
+              <button key={n} className={clsx('tile', !has.has(id) && 'is-missing')} onClick={() => id && onOpenCard(id, 'ja')} disabled={!id}>
                 {id ? <HoloCard c={{ id, name, src: img(id) }} tilt={12} /> : <div className="ghost-card"><span>{n}/103</span></div>}
                 {has.has(id) && <span className="tile-new">{T("La tienes")}</span>}
                 <span className="tile-meta"><span>{T(name)}</span><b>{n}</b></span>

@@ -10,7 +10,7 @@ import { T, L, LOCALE } from './i18n.js';
 const GAPS = [['006', 'Moltres'], ['049', 'Zapdos'], ['018', 'Pikachu 18/30'], ['019', 'Pikachu 19/30'], ['074', 'Snorlax'], ['088', 'Eevee']];
 const SET_SIZE = 103;
 
-function Pocket({ c, gap, onOpen, fresh }) {
+export function Pocket({ c, gap, onOpen, fresh }) {
   if (!c) {
     return (
       <div className="pocket is-empty">
@@ -51,7 +51,7 @@ function Spread({ cards, onOpen, fresh }) {
   );
 }
 
-function ListView({ cards, onOpen }) {
+export function ListView({ cards, onOpen }) {
   const [by, setBy] = useState('raw');
   const sorted = useMemo(() => [...cards].sort((a, b) => by === 'num' ? a.num.localeCompare(b.num) : (b[by] ?? -1) - (a[by] ?? -1)), [cards, by]);
   const th = (k, label, cls) => (
