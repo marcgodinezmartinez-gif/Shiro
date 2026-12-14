@@ -12,7 +12,16 @@ const WESTERN = new Set(['es', 'en', 'fr', 'de', 'it', 'pt']);
 export const isPocket = (id) => /^(A|B)\d+[a-z]?$/i.test(id) || /^P-[AB]$/i.test(id);
 const pocketCard = (cardId) => isPocket(String(cardId).split('-').slice(0, -1).join('-'));
 export const langTag = (l) => CARD_LANGS.find((x) => x[0] === l)?.[2] ?? String(l).toUpperCase();
-export const langName = (l) => CARD_LANGS.find((x) => x[0] === l)?.[1] ?? l;
+// Nombre del idioma en el idioma de la web (los chips muestran el nombre nativo)
+const LANG_NAMES = {
+  es: { es: 'español', en: 'inglés', ja: 'japonés', fr: 'francés', de: 'alemán', it: 'italiano', pt: 'portugués' },
+  en: { es: 'Spanish', en: 'English', ja: 'Japanese', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese' },
+};
+export const langName = (l) => {
+  const ui = (typeof localStorage !== 'undefined' && localStorage.getItem('lang')) || (typeof navigator !== 'undefined' && navigator.language?.startsWith('es') ? 'es' : 'en');
+  const n = LANG_NAMES[ui === 'en' ? 'en' : 'es'][l] ?? l;
+  return n.charAt(0).toUpperCase() + n.slice(1);
+};
 export const cardLang = (l) => (CARD_LANGS.some((x) => x[0] === l) ? l : 'en');
 export const img = (base, q = 'high') => (base ? `${base}/${q}.webp` : null);
 export const logoUrl = (base) => (base ? `${base}.webp` : null);
