@@ -605,7 +605,7 @@ export default function App() {
         {tab === 'carpeta' && !binder && empty && (
           <section className="hero empty-hero">
             <div className="hero-copy">
-              <p className="eyebrow">{L(`Hola, ${ME.name}`, `Hi, ${ME.name}`)}</p>
+              {session && <p className="eyebrow">{L(`Hola, ${ME.name}`, `Hi, ${ME.name}`)}</p>}
               <h1 className="empty-title">{L('Tu carpeta está vacía', 'Your binder is empty')}</h1>
               <p className="hero-sub">{L('Escanea tu primera carta y empieza a ver lo que vale tu colección.', 'Scan your first card and start seeing what your collection is worth.')}</p>
               <div className="hero-actions">
@@ -613,8 +613,9 @@ export default function App() {
                 <Button size="lg" variant="secondary" onClick={() => setNewBinder(true)}>{L('Crear una carpeta', 'Create a binder')}</Button>
                 <Button size="lg" variant="ghost" onClick={importSample}>{L('Añadir cartas de ejemplo', 'Add sample cards')}</Button>
               </div>
+              {!session && <p className="footnote">{L('Sin cuenta, tu carpeta se guarda solo en este navegador. ', 'Without an account, your binder is saved only in this browser. ')}<button className="text-btn inline" onClick={() => openAuth('signup')}>{L('Crea una cuenta', 'Create an account')}</button>{L(' para no perderla.', ' to keep it.')}</p>}
             </div>
-            <div className="hero-stage"><div className="ghost-stage" aria-hidden="true"><Logo size={72} /></div></div>
+            <div className="hero-stage"><div className="empty-fan" aria-hidden="true">{['pika033', 'zorua', 'pikaex'].map((id, i) => <img key={id} src={`/img/${id}.jpg`} alt="" style={{ '--i': i - 1 }} />)}</div></div>
           </section>
         )}
         {tab === 'carpeta' && !binder && empty && binderRows.length > 0 && (
@@ -693,7 +694,8 @@ export default function App() {
             hasBinder={binderRows.some((b) => b.set_id === sid && b.lang === sl)} onAddBinder={createBinder} />;
         })()}
         {tab === 'pro' && <ProPage />}
-        {tab === 'ajustes' && <Settings key={profile?.username} me={ME} profile={profile} onDownload={downloadData} onDeleteAccount={deleteAccount} go={go} onLogout={logout} lang={lang} setLang={setLang} onSaveProfile={saveProfile} />}
+        {tab === 'ajustes' && !session && <section className="page"><div className="empty big"><b>{L('Entra para ver tus ajustes', 'Log in to see your settings')}</b><p>{L('El idioma de la web lo puedes cambiar abajo del todo.', 'You can change the site language at the bottom of the page.')}</p><Button onClick={() => openAuth('login')}>{T('Entrar')}</Button></div></section>}
+        {tab === 'ajustes' && session && <Settings key={profile?.username} me={ME} profile={profile} onDownload={downloadData} onDeleteAccount={deleteAccount} go={go} onLogout={logout} lang={lang} setLang={setLang} onSaveProfile={saveProfile} />}
 
        </motion.div>
        </AnimatePresence>

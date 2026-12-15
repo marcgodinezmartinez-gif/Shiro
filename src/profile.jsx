@@ -97,7 +97,7 @@ export function PublicProfile({ username, myId, session, hydrate, followingIds, 
         <Avatar name={name} size={92} />
         <div className="profile-id">
           <h1>{name}</h1>
-          <p>@{prof.username}. {L(`Coleccionista desde ${since}.`, `Collector since ${since}.`)}</p>
+          <p className="profile-handle"><span>@{prof.username}</span><span>{L(`Coleccionista desde ${since}`, `Collector since ${since}`)}</span></p>
           {prof.bio && <p className="profile-bio">{prof.bio}</p>}
         </div>
         {isMe

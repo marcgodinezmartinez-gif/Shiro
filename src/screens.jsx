@@ -521,7 +521,7 @@ export function Settings({ me, profile, go, onLogout, lang, setLang, onSaveProfi
         <label className="field"><span>{T("Usuario")}</span><Input className="input input-lg" value={handle} maxLength={24} onChange={(e) => setHandle(e.target.value.toLowerCase().replace('@', ''))} /></label>
         <label className="field"><span>{T("Correo")}</span><Input className="input input-lg" value={me.email ?? ''} type="email" disabled /></label>
         {!valid && <p className="footnote">{L('El usuario lleva de 3 a 24 letras, números, puntos o guiones bajos.', 'Usernames are 3 to 24 letters, numbers, dots or underscores.')}</p>}
-        <label className="field"><span>{L('Sobre ti', 'About you')}</span><textarea className="input textarea" rows={3} maxLength={200} value={bio} onChange={(e) => setBio(e.target.value)} placeholder={L('Qué coleccionas, qué buscas, desde dónde…', 'What you collect, what you’re after, where you’re from…')} /><small className="field-hint">{bio.length}/200</small></label>
+        <label className="field"><span>{L('Sobre ti', 'About you')}</span><textarea className="input textarea full" rows={3} maxLength={200} value={bio} onChange={(e) => setBio(e.target.value)} placeholder={L('Qué coleccionas, qué buscas, desde dónde…', 'What you collect, what you’re after, where you’re from…')} /><small className="field-hint">{bio.length}/200</small></label>
         <div className="row-gap">
           <Button size="md" disabled={!valid} onClick={() => onSaveProfile({ display_name: name.trim(), username: handle, bio: bio.trim() })}>{T("Guardar cambios")}</Button>
           {me.handle && <Button size="md" variant="ghost" onClick={() => go(`u:${me.handle}`)}>{L('Ver mi perfil público', 'View my public profile')}</Button>}

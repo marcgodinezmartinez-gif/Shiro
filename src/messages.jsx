@@ -61,18 +61,18 @@ export function Messages({ myId, withId, draft, onDraftUsed, onOpenUser, go, onU
             </button>
           ))}
         </aside>
-        <div className="thread">
+        <div className="chat">
           {!withId ? (
-            <p className="muted thread-empty">{L('Elige una conversación.', 'Pick a conversation.')}</p>
+            <p className="muted chat-empty">{L('Elige una conversación.', 'Pick a conversation.')}</p>
           ) : (
             <>
-              <header className="thread-head">
+              <header className="chat-head">
                 <button className="back-link inbox-back" onClick={() => go('mensajes')}>←</button>
                 <Avatar name={name(other)} size={34} />
                 <b>{other ? <button className="name-link" onClick={() => onOpenUser(other.username)}>{name(other)}</button> : '…'}</b>
                 {other && <span className="muted small">@{other.username}</span>}
               </header>
-              <div className="thread-body" aria-live="polite">
+              <div className="chat-body" aria-live="polite">
                 {msgs.length === 0 && <p className="muted small center">{L('Empieza la conversación. Di qué carta te interesa y qué ofreces a cambio.', 'Start the conversation. Say which card you want and what you offer.')}</p>}
                 {msgs.map((m) => (
                   <div key={m.id} className={clsx('bubble', m.sender === myId ? 'is-mine' : 'is-theirs')}>
@@ -82,7 +82,7 @@ export function Messages({ myId, withId, draft, onDraftUsed, onOpenUser, go, onU
                 ))}
                 <div ref={endRef} />
               </div>
-              <form className="thread-form" onSubmit={send}>
+              <form className="chat-form" onSubmit={send}>
                 <textarea className="input textarea" rows={2} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) send(e); }} placeholder={L('Escribe un mensaje', 'Write a message')} aria-label={L('Mensaje', 'Message')} />
                 <Button type="submit" disabled={!text.trim() || busy}>{L('Enviar', 'Send')}</Button>
