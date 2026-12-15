@@ -348,11 +348,15 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       setProgress(85);
       const name = top.data.text.split('\n').map((x) => x.trim()).filter((x) => x.length > 2).sort((a, b) => b.length - a.length)[0] ?? '';
       setRead({ name, num });
-      const showVisual = () => {
+      // readNumber: si leímos el número y nada encaja, la carta no está; si no leímos nada, es la foto
+      const showVisual = (readNumber = false) => {
         const list = visual.filter((c, i, a) => a.findIndex((x) => x.id === c.id && x.lang === c.lang) === i).slice(0, 6);
         const t = list[0], nx = list[1];
-        setCands(list.map((c, i) => ({ ...c, conf: visualConf(c.similarity, i === 0 ? nx?.similarity ?? 0 : t.similarity) })));
-        setProgress(100); setStep('results');
+        const withConf = list.map((c, i) => ({ ...c, conf: visualConf(c.similarity, i === 0 ? nx?.similarity ?? 0 : t.similarity) }));
+        setProgress(100);
+        // Nada se parece de verdad: la carta no está en el catálogo
+        if (!t || t.similarity < 0.86 || withConf[0].conf < 25) { setStep(readNumber ? 'missing' : 'fail'); return; }
+        setCands(withConf); setStep('results');
       };
       if (!num && visual.length) { showVisual(); return; }
       if (!num) {
@@ -421,8 +425,8 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       const sure = a1 && (a1.look ?? 0) >= 0.72 && (!a2 || (a1.look ?? 0) - (a2.look ?? 0) >= 0.15);
       const alone = a1 && !a2 && ranked[0]?.v >= 4 && (a1.look == null || a1.look >= 0.65);
       if (sure || alone || found[0].conf >= 75) { keep(found[0], found.slice(0, 6)); return; }
-      if (!found.length && visual.length) { showVisual(); return; }
-      setStep(found.length ? 'results' : 'fail');
+      if (!found.length && visual.length) { showVisual(true); return; }
+      setStep(found.length ? 'results' : 'missing');
     } catch (e) {
       workerRef.current = null; // si el lector falló, se vuelve a crear en el siguiente intento
       setStep('fail');
@@ -524,6 +528,17 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
         </>
       )}
 
+      {gradeIdx == null && step === 'missing' && (
+        <div className="sent">
+          <b>{L('Esta carta no está en nuestro catálogo', 'This card isn’t in our catalog')}</b>
+          <p>{L('Shiro usa el catálogo de TCGdex y esta carta (o su set) aún no aparece. Si es de un set recién salido, puede tardar unos días en llegar.', 'Shiro uses the TCGdex catalog and this card (or its set) isn’t there yet. New sets can take a few days to arrive.')}</p>
+          {photo && <img className="missing-photo" src={photo} alt={L('Tu foto', 'Your photo')} />}
+          <div className="scan-actions">
+            <Button onClick={() => { setStep('pick'); setCands([]); }}>{L('Escanear otra', 'Scan another')}</Button>
+            <Button variant="ghost" onClick={() => onSearch('')}>{L('Buscar a mano', 'Search manually')}</Button>
+          </div>
+        </div>
+      )}
       {gradeIdx == null && step === 'results' && (
         <>
           <p className="scan-read">{L('Hemos leído', 'We read')} <b>{[(/^[\p{L}][\p{L}\s'.-]{2,}$/u.test(read.name.trim()) && /\p{L}{4,}/u.test(read.name)) ? read.name.trim() : null, read.num ? `${String(read.num.n).padStart(3, '0')}/${read.num.total}` : null].filter(Boolean).join(' · ') || '—'}</b>. {L('Toca tu carta para apuntarla y seguir escaneando.', 'Tap your card to add it to the list and keep scanning.')}</p>
