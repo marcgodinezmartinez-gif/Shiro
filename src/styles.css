@@ -1190,3 +1190,4 @@ button,a,[role=tab],[role=radio]{touch-action:manipulation}
 .seg-choice button.is-on{background:#fff;color:#0f1014;border-color:#fff}
 .gt-result{margin:18px 0 14px;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
 .gt-result span{font-size:13px;color:var(--muted)}.gt-result b{font-size:28px;letter-spacing:-.02em}.gt-result small{color:var(--dim);font-size:12px}
+.tile-conf{display:block;color:var(--muted);font-size:12px;font-weight:500}

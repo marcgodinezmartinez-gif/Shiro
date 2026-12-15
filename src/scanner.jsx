@@ -7,7 +7,6 @@ import { Progress } from '@base-ui/react/progress';
 import { Button, HoloCard } from './ui.jsx';
 import { T, L } from './i18n.js';
 import { getSet, getSets, searchCards, langTag } from './lib/tcgdex.js';
-import { LangChips } from './binders.jsx';
 import { GradeTool, measureBorders, centeringFrom } from './grading.jsx';
 
 const MONTH = () => new Date().toISOString().slice(0, 7);
@@ -159,7 +158,7 @@ function totalVariants(total) {
 }
 
 export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch, onClose }) {
-  const [cl, setCl] = useState(lang === 'en' ? 'en' : 'es');
+  const cl = lang === 'en' ? 'en' : 'es'; // solo para desempatar: el idioma real sale de la carta que encaja
   const [step, setStep] = useState('pick'); // pick | reading | results | fail | limit
   const [photo, setPhoto] = useState(null);
   const [progress, setProgress] = useState(0);
@@ -210,7 +209,7 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
 
   const getWorker = async () => {
-    const langs = cl === 'ja' ? ['eng', 'jpn'] : ['eng'];
+    const langs = ['eng'];
     if (workerRef.current && workerRef.current.langs === langs.join()) return workerRef.current;
     workerRef.current?.then((w) => w.terminate()).catch(() => {});
     const { createWorker } = await import('tesseract.js');
@@ -256,7 +255,9 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
         // Solo damos nota automática si la medición es coherente; descentrados fuertes en una foto suelen ser
         // errores de medición (reflejos, marcos holográficos), así que en ese caso pedimos revisarla
         const cc = m.ok ? centeringFrom(m.lines) : null;
-        shotRef.current = { src: cv.toDataURL('image/jpeg', 0.88), g: { lines: m.lines, auto: !!(cc && cc.worst <= 62) }, grade: cc && cc.worst <= 62 ? cc.cap : null };
+        // Seguridad de la nota: solo medimos el centrado (esquinas y superficie no se ven bien en una foto), así que nunca pasa del 60 %
+        const gConf = cc ? Math.round(Math.max(20, 60 - Math.max(0, cc.worst - 55) * 2)) : null;
+        shotRef.current = { src: cv.toDataURL('image/jpeg', 0.88), g: { lines: m.lines, auto: !!(cc && cc.worst <= 62) }, grade: cc && cc.worst <= 62 ? cc.cap : null, gradeConf: cc && cc.worst <= 62 ? gConf : null };
       } catch { shotRef.current = null; }
       const worker = await getWorker();
       setProgress((v) => Math.max(v, 15));
@@ -319,7 +320,7 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       };
       // Candidatas en todos los idiomas a la vez (la misma numeración existe en sets de varios idiomas):
       // decide el parecido del dibujo, no el primer set que encaje
-      const order = [...new Set([cl, 'ja', 'en'])];
+      const order = [...new Set([cl, 'ja', 'en', 'es', 'fr', 'de', 'it', 'pt'])];
       let found = (await Promise.all(order.map(findIn))).flat().map((c) => ({ ...c, score: c.score + (c.lang === cl ? 0.05 : 0) }));
       // Cartas de la colección de ejemplo (fotos propias, 30th Celebration japonesa)
       localCards.forEach((c) => {
@@ -328,7 +329,7 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       });
       found.sort((a, b) => b.score - a.score);
       found = [...found.filter((c) => c.local), ...found.filter((c) => !c.local).slice(0, 24)];
-      if (found.length > 1) {
+      if (found.length >= 1) {
         let mine = null; try { mine = dhash(img); } catch {}
         if (mine) {
           found = await Promise.all(found.map(async (c) => {
@@ -345,11 +346,18 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       found.sort((a, b) => rank(b) - rank(a));
       setProgress(100);
       setCands(found.slice(0, 6));
-      // Elección automática si el dibujo encaja claramente con una sola carta
+      // Seguridad de la identificación (0-100): parecido del dibujo, distancia con la segunda y fuerza de la lectura del número
       const [a1, a2] = found;
+      const votesTop = ranked[0]?.v ?? 0;
+      const conf = (c, next) => {
+        const look = c.look ?? 0.5, gap = next ? Math.max(0, look - (next.look ?? 0.5)) : 0.3;
+        return Math.round(100 * Math.min(1, Math.max(0, (look - 0.5) / 0.45 * 0.6 + Math.min(1, gap / 0.3) * 0.25 + Math.min(1, votesTop / 8) * 0.15)));
+      };
+      found = found.map((c, i) => ({ ...c, conf: conf(c, i === 0 ? a2 : a1) }));
+      setCands(found.slice(0, 6));
       const sure = a1 && (a1.look ?? 0) >= 0.72 && (!a2 || (a1.look ?? 0) - (a2.look ?? 0) >= 0.15);
       const alone = a1 && !a2 && ranked[0]?.v >= 4 && (a1.look == null || a1.look >= 0.65);
-      if (sure || alone) { keep(a1, found.slice(0, 6)); return; }
+      if (sure || alone || found[0].conf >= 75) { keep(found[0], found.slice(0, 6)); return; }
       setStep(found.length ? 'results' : 'fail');
     } catch (e) {
       workerRef.current = null; // si el lector falló, se vuelve a crear en el siguiente intento
@@ -361,7 +369,7 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
   const [last, setLast] = useState(null);
   const keep = (c, alts = null) => {
     const sh = shotRef.current;
-    const item = { id: c.id, lang: c.lang ?? cl, name: c.name, src: c.src, setName: c.setName, shot: sh?.src, g: sh?.g, grade: sh?.grade ?? null, gradeAuto: true };
+    const item = { id: c.id, lang: c.lang ?? cl, name: c.name, src: c.src, setName: c.setName, conf: c.conf, shot: sh?.src, g: sh?.g, grade: sh?.grade ?? null, gradeConf: sh?.gradeConf ?? null, gradeAuto: true };
     setTray((t) => [...t, item]);
     setLast(alts ? { item, alts } : null);
     setCands([]); setStep('pick');
@@ -407,7 +415,6 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       )}
       {gradeIdx == null && step === 'pick' && (
         <>
-          <LangChips value={cl} onChange={setCl} label={L('Idioma de la carta', 'Card language')} />
           {cam === 'on' ? (
             <div className="live">
               <video ref={videoRef} playsInline muted autoPlay aria-label={L('Vista de la cámara', 'Camera view')} />
@@ -433,7 +440,8 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
           {last && (
             <div className="scan-auto" role="status">
               <img src={last.item.src} alt="" />
-              <span><b>{last.item.name}</b><small>{last.item.setName} · {langTag(last.item.lang)}</small></span>
+              <span><b>{last.item.name}</b><small>{last.item.setName} · {langTag(last.item.lang)}{last.item.conf != null ? ` · ${L(`${last.item.conf} % seguro`, `${last.item.conf}% sure`)}` : ''}</small>
+                <small>{last.item.grade != null ? L(`Nota ≈ PSA ${last.item.grade} (${last.item.gradeConf} % fiable, solo centrado)`, `Grade ≈ PSA ${last.item.grade} (${last.item.gradeConf}% reliable, centering only)`) : L('Nota: tócala abajo para revisarla', 'Grade: tap it below to check')}</small></span>
               <button className="text-btn" onClick={change}>{L('No es esta', 'Not this one')}</button>
             </div>
           )}
@@ -459,7 +467,7 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
             {cands.map((c) => (
               <button key={c.id} className="tile" onClick={() => keep(c)}>
                 <HoloCard c={c} tilt={8} />
-                <span className="tile-meta"><span>{c.name}</span><b>{c.setName} · {langTag(c.lang ?? cl)}</b></span>
+                <span className="tile-meta"><span>{c.name}</span><b>{c.setName} · {langTag(c.lang ?? cl)}</b>{c.conf != null && <small className="tile-conf">{L(`${c.conf} % de parecido`, `${c.conf}% match`)}</small>}</span>
               </button>
             ))}
           </div>
@@ -473,7 +481,7 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       {step === 'fail' && (
         <div className="sent">
           <b>{L('No hemos podido leer la carta', 'We couldn’t read the card')}</b>
-          <p>{read.num ? L('No encontramos ninguna carta con ese número en este idioma. Prueba con otro idioma o búscala a mano.', 'No card with that number in this language. Try another language or search manually.') : L('Prueba con más luz, sin funda y con la carta ocupando toda la foto.', 'Try with more light, without the sleeve and with the card filling the photo.')}</p>
+          <p>{read.num ? L('Hemos leído el número, pero no encontramos ninguna carta que se parezca en ningún idioma. Puede que su set aún no esté en el catálogo: búscala a mano.', 'We read the number but found no matching card in any language. Its set may not be in the catalog yet: search manually.') : L('Prueba con más luz, sin funda y con la carta ocupando toda la foto.', 'Try with more light, without the sleeve and with the card filling the photo.')}</p>
           <div className="scan-actions">
             <Button onClick={() => { setStep('pick'); setCands([]); }}>{L('Volver a intentarlo', 'Try again')}</Button>
             <Button variant="ghost" onClick={() => onSearch(read.name)}>{L('Buscar a mano', 'Search manually')}</Button>
