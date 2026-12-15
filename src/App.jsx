@@ -266,7 +266,17 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   // Al cambiar de pantalla: las principales vuelven a donde estabas; el resto empieza arriba
-  React.useLayoutEffect(() => { const k = KEEP[tab]; window.scrollTo(0, k ? scrollPos.current?.[k] ?? 0 : 0); }, [tab]);
+  React.useLayoutEffect(() => {
+    const k = KEEP[tab];
+    const y = k ? scrollPos.current?.[k] ?? 0 : 0;
+    window.scrollTo(0, y);
+    // Si se navega desde una hoja (menú «Más», notificaciones…), al cerrarse devuelve el scroll de la
+    // pantalla anterior: lo volvemos a poner cuando termina de cerrarse
+    if (document.querySelector('.viewport')) {
+      const ts = [380, 520, 700].map((ms) => setTimeout(() => { if (!document.querySelector('.viewport')) window.scrollTo(0, y); }, ms));
+      return () => ts.forEach(clearTimeout);
+    }
+  }, [tab]);
   const session = !!user;
   const [signup, setSignup] = useState(false);
   const [authMode, setAuthMode] = useState('signup');
