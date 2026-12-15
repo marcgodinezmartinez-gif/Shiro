@@ -237,13 +237,13 @@ export default function App() {
     setTabState((cur) => {
       const next = typeof t === 'function' ? t(cur) : t;
       const path = tabToPath(next);
-      if (location.pathname !== path || location.hash) history.pushState(null, '', path + location.search);
+      if (location.pathname !== path || location.hash) window.history.pushState(null, '', path + location.search);
       return next;
     });
   };
   useEffect(() => {
     // Convierte enlaces antiguos con # a la dirección limpia
-    if (location.hash.startsWith('#/')) history.replaceState(null, '', tabToPath(pathToTab()) + location.search);
+    if (location.hash.startsWith('#/')) window.history.replaceState(null, '', tabToPath(pathToTab()) + location.search);
     const on = () => setTabState(pathToTab());
     window.addEventListener('popstate', on);
     return () => window.removeEventListener('popstate', on);
@@ -446,7 +446,7 @@ export default function App() {
   };
 
   const total = owned.reduce((a, c) => a + (c.worth ?? c.raw ?? 0), 0);
-  const history = usePortfolioHistory(owned);
+  const priceHistory = usePortfolioHistory(owned);
   const best = owned.reduce((a, c) => a + (c.p10 ?? c.raw ?? 0), 0);
 
   const openScan = () => { setScanKey((k) => k + 1); setScanOpen(true); };
@@ -629,7 +629,7 @@ export default function App() {
           <>
             <section className="hero hero-portfolio">
               <div className="hero-copy">
-                <ValueHero owned={owned} total={total} history={history} onScan={openScan}
+                <ValueHero owned={owned} total={total} history={priceHistory} onScan={openScan}
                   onSearch={() => go('explorar')} onNewBinder={() => setNewBinder(true)}
                   onTrades={() => (session ? go('intercambios') : openAuth('signup'))} />
                 <PikaTracker owned={owned} onOpen={setSelected} />
@@ -656,7 +656,7 @@ export default function App() {
             <section className="collection" ref={gridRef}>
               <Shelf binderRows={binderRows} owned={owned} onOpenBinder={openBinder} onNew={() => setNewBinder(true)} />
             </section>
-            <Holdings owned={owned} history={history} onOpen={setSelected} />
+            <Holdings owned={owned} history={priceHistory} onOpen={setSelected} />
             <CollectionStats owned={owned} onOpen={setSelected} />
           </>
         )}
