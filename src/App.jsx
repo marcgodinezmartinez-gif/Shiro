@@ -511,7 +511,7 @@ export default function App() {
     catch { setOwned(prev); toast(L('No se pudo guardar', 'Could not save')); }
   };
   // Cambia el número de copias de una variante (0 = quitarla)
-  const changeCopies = async (c, variant, n) => {
+  const changeCopies = async (c, variant, n, quiet = false) => {
     if (!session) {
       setSelected(null);
       setTimeout(() => openAuth('signup'), 300);
@@ -539,11 +539,27 @@ export default function App() {
     if (!cur && next) {
       setFresh(c.id);
       if (wishFor({ ...c, lang: l })) changeWish({ ...c, lang: l }, false);
-      toast(L(`${c.name} está en tu carpeta`, `${c.name} is in your binder`));
+      if (!quiet) toast(L(`${c.name} está en tu carpeta`, `${c.name} is in your binder`));
       if (c.setId && !c.setId.startsWith('local') && !binderRows.some((b) => b.set_id === c.setId && b.lang === l)) {
         addBinder(c.setId, l).then(() => setBinderRows((r) => [...r, { set_id: c.setId, lang: l, created_at: new Date().toISOString() }])).catch(() => {});
       }
     }
+  };
+  // Guarda de golpe lo escaneado (las repetidas suman copias)
+  const addScanned = async (list) => {
+    if (!session) { setScanOpen(false); setTimeout(() => openAuth('signup'), 300); toast(L('Crea tu cuenta para guardar las cartas', 'Create an account to save the cards')); return; }
+    const groups = new Map();
+    list.forEach((t) => { const k = t.id + '|' + t.lang; groups.set(k, { ...t, n: (groups.get(k)?.n ?? 0) + 1 }); });
+    let ok = 0;
+    for (const t of groups.values()) {
+      const c = await resolve(t.id, t.lang);
+      if (!c) continue;
+      const cur = ownedRef.current.find((o) => o.id === c.id && o.lang === t.lang);
+      await changeCopies({ ...c, lang: t.lang }, 'normal', (cur?.copies?.normal ?? 0) + t.n, true);
+      ok += t.n;
+    }
+    toast(L(`${ok} ${ok === 1 ? 'carta añadida' : 'cartas añadidas'} a tu carpeta`, `${ok} ${ok === 1 ? 'card' : 'cards'} added to your binder`));
+    setScanOpen(false);
   };
   const createBinder = async (setId, l) => {
     if (!session) { setNewBinder(false); setTimeout(() => openAuth('signup'), 300); return; }
@@ -715,6 +731,7 @@ export default function App() {
       <Sheet open={scanOpen} onOpenChange={setScanOpen}>
         <Scanner key={scanKey} lang={lang} onClose={() => setScanOpen(false)}
           onPick={(id, l) => { setScanOpen(false); setTimeout(() => openCard(id, l), 250); }}
+          onAddAll={addScanned}
           onSearch={(name) => { setScanOpen(false); setPokemon(null); setQuery(name || ''); go('cartas'); }} />
       </Sheet>
       <Toaster theme="dark" position="bottom-center" toastOptions={{ style: { fontFamily: 'Geist, system-ui, sans-serif', background: '#1b1c22', border: '1px solid rgba(255,255,255,.1)', color: '#f4f4f6' } }} />
