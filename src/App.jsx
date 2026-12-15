@@ -19,6 +19,7 @@ import { CollectionStats } from './stats.jsx';
 import { ValueHero, Holdings, usePortfolioHistory } from './portfolio.jsx';
 import { PublicProfile } from './profile.jsx';
 import { loadBlocks, clearBlocks } from './moderation.jsx';
+import { InstallBanner } from './pwa.jsx';
 import { pageMeta, pathToTab, tabToPath } from './routes.js';
 import { Trades } from './trades.jsx';
 import { Messages } from './messages.jsx';
@@ -303,6 +304,11 @@ export default function App() {
   const go = (t) => { setTab(t); window.scrollTo({ top: 0, behavior: 'auto' }); };
   const openSet = (setId, l) => { setBinder(null); go(`set:${setId}:${l || (LANG === 'en' ? 'en' : 'es')}`); };
   const openPokemon = (p) => { setPokemon(p); go('cartas'); };
+  // Acceso directo «Escanear» del icono de la app
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (q.get('scan') === '1') { q.delete('scan'); window.history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '')); setTimeout(() => { setScanKey((k) => k + 1); setScanOpen(true); }, 400); }
+  }, []);
   // Vuelta del pago de Stripe: el webhook tarda unos segundos en marcar Pro
   useEffect(() => {
     const q = new URLSearchParams(location.search).get('pago');
@@ -660,6 +666,7 @@ export default function App() {
             onBack={() => setBinder(null)} onLang={(l) => setBinder((b) => ({ ...b, lang: l }))}
             onOpenOwned={setSelected} onOpenMissing={(id) => openCard(id, binder.lang)} onRemoveBinder={dropBinder} />
         )}
+        {tab === 'carpeta' && !binder && <InstallBanner />}
         {tab === 'carpeta' && !binder && !empty && (
           <>
             <section className="hero hero-portfolio">

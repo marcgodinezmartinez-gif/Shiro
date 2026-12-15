@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "Shiro · Tu colección Pokémon TCG",
+  "short_name": "Shiro",
+  "description": "Escanea tus cartas, descubre cuánto valen y guarda tu colección.",
+  "lang": "es",
+  "start_url": "/carpeta?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0F1014",
+  "theme_color": "#0F1014",
+  "categories": ["entertainment", "lifestyle", "shopping"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Escanear una carta", "short_name": "Escanear", "url": "/carpeta?scan=1&source=app", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Mi carpeta", "short_name": "Carpeta", "url": "/carpeta?source=app", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Explorar sets", "short_name": "Explorar", "url": "/explorar?source=app", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

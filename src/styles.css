@@ -1098,3 +1098,21 @@ button.viewfinder{border:0;font:inherit;color:inherit}
 @media (max-width:640px){.l-how{grid-template-columns:1fr}.l-quote{flex-wrap:wrap}.l-quote p{flex:1 1 60%}}
 .torch{position:absolute;right:14px;bottom:24px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(0,0,0,.45);color:#fff;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(8px)}
 .torch.is-on{background:#fff;color:#0f1014}
+
+/* Versión instalable */
+.install-banner{display:flex;align-items:center;gap:12px;margin:16px 0 0;padding:12px 12px 12px 14px;border-radius:18px;background:var(--raised);border:1px solid var(--line)}
+.ib-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#0f1014;border:1px solid var(--line-strong);flex:none}
+.ib-text{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13px;color:var(--muted);line-height:1.35}
+.ib-text b{color:var(--fg);font-size:14.5px;font-weight:600}
+.ib-close{border:0;background:none;color:var(--muted);font-size:22px;line-height:1;width:32px;height:32px;border-radius:50%;cursor:pointer;flex:none}
+.ib-close:hover{background:rgba(255,255,255,.07);color:var(--fg)}
+.footer-install{margin-top:14px}
+.more-install{margin-top:16px}
+.ios-steps{list-style:none;margin:18px 0 20px;padding:0;display:flex;flex-direction:column;gap:12px}
+.ios-steps li{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:15px}
+.ios-ico{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:rgba(46,155,255,.14);color:#6cb8ff;flex:none}
+/* Abierta como app: respeta la muesca y la barra inferior del iPhone */
+@media (display-mode: standalone){
+  .header{padding-top:env(safe-area-inset-top)}
+  body{overscroll-behavior-y:none}
+}

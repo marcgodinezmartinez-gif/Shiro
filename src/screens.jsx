@@ -16,6 +16,7 @@ import { signInWithPassword, signUp, resendConfirmation, sendPasswordReset, setN
 import { searchCards } from './lib/tcgdex.js';
 import { LangChips } from './binders.jsx';
 import { Welcome } from './welcome.jsx';
+import { InstallButton, useCanInstall } from './pwa.jsx';
 
 /* ---------- Texto largo ---------- */
 export function Article({ blocks }) {
@@ -104,6 +105,7 @@ export function Footer({ go, onCookies, lang, setLang }) {
           <span className="logo-static"><Logo size={30} /><Wordmark height={19} /></span>
           <p>{T("Escanea, guarda y entiende tus cartas.")}</p>
           <div style={{ marginTop: 16 }}><LangSwitch lang={lang} setLang={setLang} /></div>
+          <InstallButton size="sm" className="footer-install">{L('Instalar la app', 'Install the app')}</InstallButton>
         </div>
         <nav className="footer-cols">
           <div><b>{T("Producto")}</b><button onClick={() => go('pro')}>{T("Pro")}</button><button onClick={() => go('explorar')}>{T("Explorar")}</button><button onClick={() => go('tiendas')}>{T("Para tiendas")}</button></div>
@@ -559,6 +561,7 @@ export function Settings({ me, profile, go, onLogout, lang, setLang, onSaveProfi
       <div className="settings-group">
         <h2>{L('Idioma', 'Language')}</h2>
         <div className="setting"><span><b>{L('Idioma de la web', 'Site language')}</b><span>{L('Textos, guías y noticias.', 'Text, guides and news.')}</span></span><LangSwitch lang={lang} setLang={setLang} /></div>
+        <InstallSetting />
       </div>
       <div className="settings-group">
         <h2>{T("Privacidad")}</h2>
@@ -811,7 +814,14 @@ export function BottomBar({ tab, go, onScan }) {
             <button key={k} className="more-item" onClick={() => { setMore(false); go(k); }}>{T(l)}<span aria-hidden="true">›</span></button>
           ))}
         </div>
+        <InstallButton size="lg" className="full more-install">{L('Instalar Shiro en el móvil', 'Install Shiro on your phone')}</InstallButton>
       </Sheet>
     </>
   );
+}
+
+function InstallSetting() {
+  const can = useCanInstall();
+  if (!can) return null;
+  return <div className="setting"><span><b>{L('App en el móvil', 'App on your phone')}</b><span>{L('Instala Shiro en tu pantalla de inicio.', 'Install Shiro on your home screen.')}</span></span><InstallButton size="sm" /></div>;
 }
