@@ -1,11 +1,12 @@
 // Escáner: lee con OCR (en el propio móvil) el número de la esquina y el nombre,
 // busca qué sets tienen ese tamaño y propone las cartas que encajan.
 import React, { useEffect, useRef, useState } from 'react';
+import clsx from 'clsx';
 import { Drawer } from '@base-ui/react/drawer';
 import { Progress } from '@base-ui/react/progress';
 import { Button, HoloCard } from './ui.jsx';
 import { T, L } from './i18n.js';
-import { getSet, getSets } from './lib/tcgdex.js';
+import { getSet, getSets, searchCards } from './lib/tcgdex.js';
 import { LangChips } from './binders.jsx';
 
 const MONTH = () => new Date().toISOString().slice(0, 7);
@@ -17,16 +18,36 @@ function markScan() {
   try { localStorage.setItem('scans', JSON.stringify({ m: MONTH(), n: scansUsed() + 1 })); } catch {}
 }
 
-// Recorta una franja de la foto (en proporción) y la amplía para el OCR
-function strip(img, y0, y1, x0 = 0, x1 = 1, width = 1400) {
-  const sw = img.naturalWidth * (x1 - x0), sh = img.naturalHeight * (y1 - y0);
-  const scale = width / sw;
+// Recorta una franja de la foto, la amplía y la deja en texto oscuro sobre fondo claro (lo que mejor lee el OCR).
+// El número de las cartas modernas es blanco sobre fondo oscuro: si la franja es oscura, se invierte.
+function strip(img, y0, y1, x0 = 0, x1 = 1, height = 110, mode = 'auto') {
+  const W = img.naturalWidth ?? img.width, H = img.naturalHeight ?? img.height;
+  const sw = W * (x1 - x0), sh = H * (y1 - y0);
+  const scale = Math.min(8, height / sh);
   const c = document.createElement('canvas');
   c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
-  const g = c.getContext('2d');
-  g.filter = 'grayscale(1) contrast(1.6)';
-  g.drawImage(img, img.naturalWidth * x0, img.naturalHeight * y0, sw, sh, 0, 0, c.width, c.height);
-  return c;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  g.filter = 'grayscale(1) contrast(1.5)';
+  g.drawImage(img, W * x0, H * y0, sw, sh, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+  let sum = 0; for (let i = 0; i < px.length; i += 4) sum += px[i];
+  const mean = sum / (px.length / 4);
+  const inv = mean < 128;
+  for (let i = 0; i < px.length; i += 4) {
+    let v;
+    if (mode === 'bright') v = px[i] > 200 ? 0 : 255;      // texto blanco (relleno) → negro
+    else if (mode === 'dark') v = px[i] < 95 ? 0 : 255;    // texto oscuro → negro
+    else if (mode === 'gray') v = px[i];
+    else v = inv ? 255 - px[i] : px[i];
+    px[i] = px[i + 1] = px[i + 2] = v;
+  }
+  g.putImageData(d, 0, 0);
+  // margen blanco alrededor: el OCR lee peor el texto pegado al borde
+  const out = document.createElement('canvas');
+  out.width = c.width + 40; out.height = c.height + 40;
+  const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height); o.drawImage(c, 20, 20);
+  return out;
 }
 
 // Huella de la imagen (dHash 9x8 de la zona de la ilustración) para comparar la foto con las candidatas
@@ -56,12 +77,34 @@ function similarity(read, name) {
 }
 
 // Saca "número/total" del texto leído, tolerando errores típicos del OCR
+function allNumbers(text) {
+  const t = text.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/\s+/g, ' ');
+  const out = [...t.matchAll(/(\d{1,3})\s*\/\s*(\d{2,3})/g)]
+    .map(([, n, total]) => ({ n: parseInt(n, 10), total: parseInt(total, 10), long: n.length === 3 && total.length === 3 }));
+  // La barra a veces sale como 7, 1, 2 o 4: «11227103» → 122/103 (cuenta menos en la votación)
+  if (!out.length) {
+    for (const tok of t.match(/\d{6,8}/g) ?? []) {
+      const m = tok.match(/(\d{3})[1247](\d{3})$/);
+      if (m) out.push({ n: parseInt(m[1], 10), total: parseInt(m[2], 10), long: true, weak: true });
+    }
+  }
+  return out.filter((x) => x.n > 0 && x.total >= 20 && x.n <= x.total + 150);
+}
 function parseNumber(text) {
   const t = text.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/\s+/g, ' ');
-  const m = [...t.matchAll(/(\d{1,3})\s*\/\s*(\d{2,3})/g)];
-  if (!m.length) return null;
-  const [, n, total] = m[m.length - 1];
-  return { n: parseInt(n, 10), total: parseInt(total, 10) };
+  const all = [...t.matchAll(/(\d{1,3})\s*\/\s*(\d{2,3})/g)]
+    .map(([, n, total]) => ({ n: parseInt(n, 10), total: parseInt(total, 10), long: n.length === 3 && total.length === 3 }))
+    .filter((x) => x.n > 0 && x.total >= 20 && x.n <= x.total + 150);
+  // el número de la carta va primero; preferimos el formato 001/165 a subnumeraciones como 17/30
+  return all.find((x) => x.long) ?? all[0] ?? null;
+}
+// Totales que el OCR suele confundir (3↔5↔8, 0↔8, 1↔7): probamos todos
+const CONFUSE = { 0: '08', 1: '17', 3: '358', 5: '356', 6: '568', 7: '17', 8: '0358', 9: '9' };
+function totalVariants(total) {
+  const ds = String(total).split('');
+  let out = [''];
+  ds.forEach((d) => { out = out.flatMap((p) => (CONFUSE[d] ?? d).split('').map((x) => p + x)); });
+  return new Set(out.map(Number));
 }
 
 export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
@@ -72,27 +115,45 @@ export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
   const [read, setRead] = useState({ name: '', num: null });
   const [cands, setCands] = useState([]);
   const [tray, setTray] = useState([]); // cartas escaneadas en esta sesión
-  const [cam, setCam] = useState('idle'); // idle | on | denied | none
+  const [cam, setCam] = useState('idle'); // idle | on | off | denied | none
+  const [stream, setStream] = useState(null);
+  const [torch, setTorch] = useState(null); // null = el móvil no tiene linterna controlable
   const [saving, setSaving] = useState(false);
   const fileRef = useRef(null);
   const galleryRef = useRef(null);
   const videoRef = useRef(null);
-  const streamRef = useRef(null);
   const workerRef = useRef(null);
   const left = pro ? Infinity : Math.max(0, FREE_SCANS - scansUsed());
 
-  const stopCam = () => { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; };
+  const stopCam = () => { setStream((st) => { st?.getTracks().forEach((t) => t.stop()); return null; }); };
   const startCam = async () => {
     if (!navigator.mediaDevices?.getUserMedia) { setCam('none'); return; }
     try {
-      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-      streamRef.current = st;
+      // la mayor resolución que dé el móvil (si no llega a 4K, usa la máxima que tenga)
+      const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
+      const track = st.getVideoTracks()[0];
+      const caps = track.getCapabilities?.() ?? {};
+      const adv = [];
+      if (caps.focusMode?.includes('continuous')) adv.push({ focusMode: 'continuous' });
+      if (adv.length) track.applyConstraints({ advanced: adv }).catch(() => {});
+      setTorch(caps.torch ? false : null);
+      setStream(st);
       setCam('on');
     } catch (e) { setCam(e?.name === 'NotFoundError' ? 'none' : 'denied'); }
   };
-  useEffect(() => { if (step === 'pick' && cam === 'on' && videoRef.current && streamRef.current) { videoRef.current.srcObject = streamRef.current; videoRef.current.play().catch(() => {}); } }, [step, cam]);
-  useEffect(() => { if (step !== 'pick') stopCam(); else if (cam === 'on' && !streamRef.current) startCam(); }, [step]);
-  useEffect(() => () => { stopCam(); workerRef.current?.then((w) => w.terminate()).catch(() => {}); }, []);
+  const toggleTorch = () => {
+    const track = stream?.getVideoTracks()[0];
+    if (!track) return;
+    const next = !torch;
+    track.applyConstraints({ advanced: [{ torch: next }] }).then(() => setTorch(next)).catch(() => setTorch(null));
+  };
+  // Conecta la cámara al vídeo cada vez que el vídeo vuelve a estar en pantalla (evita la pantalla negra)
+  useEffect(() => {
+    const v = videoRef.current;
+    if (step === 'pick' && v && stream && v.srcObject !== stream) { v.srcObject = stream; v.play().catch(() => {}); }
+  }, [step, stream, cam]);
+  // Al cerrar el escáner se apaga la cámara
+  useEffect(() => () => { setStream((st) => { st?.getTracks().forEach((t) => t.stop()); return null; }); workerRef.current?.then((w) => w.terminate()).catch(() => {}); }, []);
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
 
   const getWorker = async () => {
@@ -100,24 +161,27 @@ export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
     if (workerRef.current && workerRef.current.langs === langs.join()) return workerRef.current;
     workerRef.current?.then((w) => w.terminate()).catch(() => {});
     const { createWorker } = await import('tesseract.js');
-    const p = createWorker(langs, 1, { logger: (m) => { if (m.status === 'recognizing text') setProgress((v) => Math.max(v, 20 + Math.round(m.progress * 60))); } });
+    const p = createWorker(langs, 1, { workerPath: '/tess/worker.min.js', corePath: '/tess/core', langPath: '/tess/lang', logger: (m) => { if (m.status === 'recognizing text') setProgress((v) => Math.max(v, 20 + Math.round(m.progress * 60))); } });
     p.langs = langs.join();
     workerRef.current = p;
     return p;
   };
 
-  // Foto del vídeo: solo la zona de la guía (proporción de carta)
+  // Foto del vídeo: exactamente lo que se ve dentro del marco, a la resolución real de la cámara
   const capture = () => {
     const v = videoRef.current;
     if (!v || !v.videoWidth) return;
-    const vw = v.videoWidth, vh = v.videoHeight;
-    // misma caja que .live-guide (76 % de alto, centrada al 44 %), con un margen del 4 %
-    const gh = vh * 0.8, gw = gh * 63 / 88;
-    const w = Math.min(gw, vw * 0.94), h = w * 88 / 63;
-    const cy = vh * 0.44;
-    const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h);
-    c.getContext('2d').drawImage(v, (vw - w) / 2, Math.max(0, cy - h / 2), w, h, 0, 0, c.width, c.height);
-    c.toBlob((b) => b && run(b), 'image/jpeg', 0.92);
+    const vw = v.videoWidth, vh = v.videoHeight, bw = v.clientWidth, bh = v.clientHeight;
+    const scale = Math.max(bw / vw, bh / vh); // object-fit: cover
+    const sx = (vw - bw / scale) / 2, sy = (vh - bh / scale) / 2;
+    // marco: 76 % del alto, centrado en horizontal y al 44 % en vertical (ver .live-guide), con un 3 % de margen
+    const gh = bh * 0.76 * 1.03, gw = gh * 63 / 88;
+    const gx = (bw - gw) / 2, gy = bh * 0.44 - gh / 2;
+    const x = sx + gx / scale, y = sy + gy / scale, w = gw / scale, h = gh / scale;
+    const c = document.createElement('canvas');
+    c.width = Math.round(w); c.height = Math.round(h);
+    c.getContext('2d').drawImage(v, Math.max(0, x), Math.max(0, y), w, h, 0, 0, c.width, c.height);
+    c.toBlob((b) => b && run(b), 'image/jpeg', 0.95);
   };
 
   const run = async (file) => {
@@ -129,22 +193,62 @@ export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
       const img = await loadImg(url);
       const worker = await getWorker();
       setProgress((v) => Math.max(v, 15));
-      const bottom = await worker.recognize(strip(img, 0.86, 1));
-      const top = await worker.recognize(strip(img, 0.02, 0.13, 0.05, 0.75));
+      // Varias lecturas rápidas de la zona del número (distintos recortes, contrastes y modos) y votación
+      const votes = new Map();
+      const vote = (text, w = 1) => {
+        allNumbers(text).forEach((x) => { const k = `${x.n}/${x.total}`; votes.set(k, { ...x, v: (votes.get(k)?.v ?? 0) + w * (x.long ? 2 : 1) * (x.weak ? 0.5 : 1) }); });
+      };
+      const zones = [[0.928, 0.962, 0.15, 0.45], [0.918, 0.958, 0.12, 0.47], [0.936, 0.972, 0.12, 0.47]];
+      const modes = ['gray', 'dark', 'bright', 'auto'];
+      let step_ = 0;
+      for (const psm of ['7', '11']) {
+        await worker.setParameters({ tessedit_char_whitelist: '0123456789/', tessedit_pageseg_mode: psm });
+        for (const [y0, y1, x0, x1] of zones) for (const mode of modes) {
+          vote((await worker.recognize(strip(img, y0, y1, x0, x1, 90, mode))).data.text);
+          setProgress(20 + Math.round((++step_ / 24) * 50));
+        }
+        if ([...votes.values()].some((x) => x.v >= 6)) break; // ya hay un claro ganador
+      }
+      // Cartas antiguas (número abajo a la derecha) o foto con margen: toda la mitad de abajo
+      if (![...votes.values()].some((x) => x.long)) {
+        await worker.setParameters({ tessedit_pageseg_mode: '11' });
+        for (const mode of ['gray', 'bright', 'dark']) { vote((await worker.recognize(strip(img, 0.55, 1, 0, 1, 1500, mode))).data.text); if (votes.size) break; }
+        for (const mode of ['gray', 'dark']) vote((await worker.recognize(strip(img, 0.92, 0.99, 0.5, 0.98, 90, mode))).data.text);
+      }
+      const ranked = [...votes.values()].sort((a, b) => b.v - a.v);
+      const num = ranked[0] ?? null;
+      // Nombre: franja superior, texto libre
+      await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '6' });
+      const top = await worker.recognize(strip(img, 0.025, 0.085, 0.12, 0.72, 90));
       markScan();
       setProgress(85);
-      const num = parseNumber(bottom.data.text);
       const name = top.data.text.split('\n').map((x) => x.trim()).filter((x) => x.length > 2).sort((a, b) => b.length - a.length)[0] ?? '';
       setRead({ name, num });
-      if (!num) { setStep('fail'); return; }
+      if (!num) {
+        // Sin número legible: buscamos por el nombre leído
+        const q = norm(name).split(' ').filter((w) => w.length > 2).slice(0, 2).join(' ');
+        const byName = q.length >= 3 ? await searchCards(q, cl).catch(() => []) : [];
+        setProgress(100);
+        setCands(byName.slice(0, 6).map((c) => ({ ...c, setName: c.id.split('-')[0].toUpperCase() })));
+        setStep(byName.length ? 'results' : 'fail');
+        return;
+      }
 
-      const sets = (await getSets(cl)).filter((s) => s.official === num.total || s.total === num.total).slice(0, 14);
+      // Totales y números más votados (y sus confusiones típicas) → cartas candidatas en esos sets
+      const topTotals = [...new Set(ranked.slice(0, 3).map((x) => x.total))];
+      const want = new Set(topTotals.flatMap((t) => [...totalVariants(t)]));
+      const nums = new Map();
+      ranked.slice(0, 4).forEach((x, i) => { if (!nums.has(x.n)) nums.set(x.n, 1 - i * 0.2); });
+      // y los números que se parecen al más votado (1↔7, 3↔8…), por si el OCR confundió un dígito
+      ranked.slice(0, 2).forEach((x) => totalVariants(x.n).forEach((v) => { if (!nums.has(v)) nums.set(v, 0.3); }));
+      const sets = (await getSets(cl)).filter((s) => want.has(s.official) || want.has(s.total)).slice(0, 20);
       let found = (await Promise.all(sets.map(async (s) => {
         const full = await getSet(s.id, cl).catch(() => null);
-        const c = full?.cards.find((x) => parseInt(x.localId, 10) === num.n);
-        return c && { ...c, setName: full.name, score: similarity(name, c.name) };
-      }))).filter(Boolean);
+        return (full?.cards ?? []).filter((x) => nums.has(parseInt(x.localId, 10)))
+          .map((c) => ({ ...c, setName: full.name, score: similarity(name, c.name) * 0.5 + nums.get(parseInt(c.localId, 10)) * 0.5 }));
+      }))).flat();
       // Desempate por imagen: compara la ilustración de la foto con la de cada candidata
+      found = found.slice(0, 12);
       if (found.length > 1) {
         let mine = null; try { mine = dhash(img); } catch {}
         if (mine) {
@@ -196,6 +300,7 @@ export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
               <video ref={videoRef} playsInline muted autoPlay aria-label={L('Vista de la cámara', 'Camera view')} />
               <div className="live-guide" aria-hidden="true"><i /><i /><i /><i /></div>
               <button className="shutter" onClick={capture} aria-label={L('Escanear esta carta', 'Scan this card')}><span /></button>
+              {torch !== null && <button className={clsx('torch', torch && 'is-on')} onClick={toggleTorch} aria-pressed={torch} aria-label={L('Linterna', 'Flashlight')}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d="M7 2h10l-2 6H9L7 2ZM9 8v12a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2V8" /></svg></button>}
             </div>
           ) : (
             <button className="viewfinder" onClick={() => (cam === 'idle' ? startCam() : fileRef.current?.click())}>
