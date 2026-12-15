@@ -232,16 +232,21 @@ const authError = (e) => {
   return m || L('Algo ha fallado. Vuelve a intentarlo.', 'Something went wrong. Try again.');
 };
 
-function PassField({ label, value, onChange, autoComplete, invalid, hint }) {
+function PassField({ label, value, onChange, autoComplete, invalid, hint, after }) {
   const [shown, setShown] = useState(false);
   return (
     <label className="field">
       <span>{label}</span>
       <span className="pass-wrap">
         <Input className={clsx('input input-lg', invalid && 'is-invalid')} type={shown ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete} aria-invalid={invalid || undefined} />
-        <button type="button" className="pass-toggle" onClick={() => setShown((v) => !v)} aria-pressed={shown}>{shown ? L('Ocultar', 'Hide') : L('Mostrar', 'Show')}</button>
+        <button type="button" className="pass-toggle" onClick={() => setShown((v) => !v)} aria-pressed={shown} aria-label={shown ? L('Ocultar contraseña', 'Hide password') : L('Mostrar contraseña', 'Show password')}>
+          {shown
+            ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.8 0 3.4-.5 4.7-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>
+            : <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>}
+        </button>
       </span>
       {hint && <small className={clsx('field-hint', invalid && 'is-error')}>{hint}</small>}
+      {after}
     </label>
   );
 }
@@ -263,7 +268,8 @@ function AuthForm({ mode, setMode }) {
   const mismatch = pass2.length > 0 && pass !== pass2;
 
   const login = async (e) => {
-    e.preventDefault(); setErr(null); setUnconfirmed(false);
+    e.preventDefault(); setErr(null); setUnconfirmed(false); setTouched(true);
+    if (!EMAIL_RE.test(mail) || !pass) return;
     setBusy(true);
     const { error } = await signInWithPassword({ email: mail, password: pass });
     setBusy(false);
@@ -285,7 +291,8 @@ function AuthForm({ mode, setMode }) {
     if (!data?.session) setMode('check');
   };
   const reset = async (e) => {
-    e.preventDefault(); setErr(null);
+    e.preventDefault(); setErr(null); setTouched(true);
+    if (!EMAIL_RE.test(mail)) return;
     setBusy(true);
     const { error } = await sendPasswordReset(mail);
     setBusy(false);
@@ -319,42 +326,55 @@ function AuthForm({ mode, setMode }) {
       <form className="auth" onSubmit={reset} noValidate>
         <Drawer.Title className="d-title">{L('Recuperar contraseña', 'Reset your password')}</Drawer.Title>
         <Drawer.Description className="d-desc">{L('Te enviaremos un enlace para elegir una nueva.', 'We’ll email you a link to choose a new one.')}</Drawer.Description>
-        <label className="field"><span>{T("Correo")}</span><Input className="input input-lg" type="email" autoComplete="email" placeholder={T("tu@correo.com")} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+        <EmailField value={email} onChange={setEmail} invalid={touched && !EMAIL_RE.test(mail)} autoFocus />
         {err && <p className="form-error" role="alert">{err}</p>}
-        <Button size="lg" type="submit" disabled={busy || !EMAIL_RE.test(mail)}>{L('Enviar enlace', 'Send link')}</Button>
+        <Button size="lg" type="submit" disabled={busy}>{busy ? L('Enviando…', 'Sending…') : L('Enviar enlace', 'Send link')}</Button>
         <button type="button" className="text-btn" onClick={() => setMode('login')}>{L('Volver a entrar', 'Back to log in')}</button>
       </form>
     );
   }
 
   const isLogin = mode === 'login';
+  const userBad = touched && !USER_RE.test(u);
   return (
     <form className="auth" onSubmit={isLogin ? login : register} noValidate>
-      <Drawer.Title className="d-title">{isLogin ? L('Entra en Shiro', 'Log in to Shiro') : T("Crea tu cuenta")}</Drawer.Title>
-      <Drawer.Description className="d-desc">{isLogin ? L('Con tu correo y tu contraseña.', 'With your email and password.') : T("Gratis. Sin tarjeta.")}</Drawer.Description>
+      <Drawer.Title className="d-title">{isLogin ? L('Hola de nuevo', 'Welcome back') : T("Crea tu cuenta")}</Drawer.Title>
+      <Drawer.Description className="d-desc">{isLogin ? L('Entra con tu correo y tu contraseña.', 'Log in with your email and password.') : L('Gratis y sin tarjeta. Tardas un minuto.', 'Free, no card needed. Takes a minute.')}</Drawer.Description>
       {!isLogin && (
         <label className="field">
-          <span>{L('Usuario', 'Username')}</span>
-          <Input className={clsx('input input-lg', touched && !USER_RE.test(u) && 'is-invalid')} autoComplete="username" placeholder="marc_tcg" value={username} onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, ''))} />
-          <small className={clsx('field-hint', touched && !USER_RE.test(u) && 'is-error')}>{L('De 3 a 24 caracteres: letras minúsculas, números, punto o guion bajo.', '3 to 24 characters: lowercase letters, numbers, dot or underscore.')}</small>
+          <span>{L('Nombre de usuario', 'Username')}</span>
+          <Input className={clsx('input input-lg', userBad && 'is-invalid')} autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="marc_tcg" value={username} aria-invalid={userBad || undefined}
+            onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, ''))} />
+          <small className={clsx('field-hint', userBad && 'is-error')}>{L('Así te verán los demás: 3 a 24 letras, números, punto o guion bajo.', 'How others will see you: 3–24 letters, numbers, dot or underscore.')}</small>
         </label>
       )}
-      <label className="field"><span>{T("Correo")}</span><Input className={clsx('input input-lg', touched && !EMAIL_RE.test(mail) && 'is-invalid')} type="email" autoComplete="email" placeholder={T("tu@correo.com")} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      <EmailField value={email} onChange={setEmail} invalid={touched && !EMAIL_RE.test(mail)} autoFocus={isLogin} />
       <PassField label={L('Contraseña', 'Password')} value={pass} onChange={setPass} autoComplete={isLogin ? 'current-password' : 'new-password'}
-        invalid={!isLogin && touched && !!pProblem} hint={!isLogin ? (pass ? pProblem || L('Contraseña válida.', 'Password looks good.') : L('Mínimo 8 caracteres, con letras y números.', 'At least 8 characters, with letters and numbers.')) : null} />
+        invalid={touched && (isLogin ? !pass : !!pProblem)}
+        hint={isLogin ? (touched && !pass ? L('Escribe tu contraseña.', 'Enter your password.') : null) : (pass ? pProblem || L('Contraseña válida.', 'Password looks good.') : L('Mínimo 8 caracteres, con letras y números.', 'At least 8 characters, with letters and numbers.'))}
+        after={isLogin ? <button type="button" className="text-btn forgot" onClick={() => setMode('reset')}>{L('¿Has olvidado tu contraseña?', 'Forgot your password?')}</button> : null} />
       {!isLogin && (
         <PassField label={L('Repite la contraseña', 'Repeat the password')} value={pass2} onChange={setPass2} autoComplete="new-password"
           invalid={mismatch || (touched && pass !== pass2)} hint={mismatch || (touched && pass !== pass2) ? L('Las contraseñas no coinciden.', 'Passwords don’t match.') : null} />
       )}
       {err && <p className="form-error" role="alert">{err}</p>}
       {unconfirmed && <Button type="button" variant="secondary" size="md" disabled={busy} onClick={resend}>{L('Reenviar el correo de confirmación', 'Resend confirmation email')}</Button>}
-      <Button size="lg" type="submit" disabled={busy || !EMAIL_RE.test(mail) || !pass}>{isLogin ? L('Entrar', 'Log in') : L('Crear cuenta', 'Create account')}</Button>
-      <div className="auth-links">
-        {isLogin && <button type="button" className="text-btn" onClick={() => setMode('reset')}>{L('He olvidado mi contraseña', 'I forgot my password')}</button>}
-        <button type="button" className="text-btn" onClick={() => setMode(isLogin ? 'signup' : 'login')}>{isLogin ? L('¿No tienes cuenta? Créala', 'No account? Create one') : L('¿Ya tienes cuenta? Entra', 'Have an account? Log in')}</button>
-      </div>
+      <Button size="lg" type="submit" disabled={busy}>{busy ? (isLogin ? L('Entrando…', 'Logging in…') : L('Creando la cuenta…', 'Creating account…')) : (isLogin ? L('Entrar', 'Log in') : L('Crear cuenta', 'Create account'))}</Button>
+      <div className="auth-or" aria-hidden="true"><span>{isLogin ? L('¿Es tu primera vez?', 'New here?') : L('¿Ya tienes cuenta?', 'Have an account?')}</span></div>
+      <Button size="lg" variant="secondary" onClick={() => setMode(isLogin ? 'signup' : 'login')}>{isLogin ? L('Crear una cuenta', 'Create an account') : L('Entrar', 'Log in')}</Button>
       {!isLogin && <p className="footnote center">{T("Al continuar aceptas el aviso legal y la política de privacidad.")}</p>}
     </form>
+  );
+}
+
+function EmailField({ value, onChange, invalid, autoFocus }) {
+  return (
+    <label className="field">
+      <span>{T("Correo")}</span>
+      <Input className={clsx('input input-lg', invalid && 'is-invalid')} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} autoFocus={autoFocus}
+        placeholder={T("tu@correo.com")} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={invalid || undefined} />
+      {invalid && <small className="field-hint is-error">{L('Revisa el correo: falta algo (ej. nombre@gmail.com).', 'Check the email: something is missing (e.g. name@gmail.com).')}</small>}
+    </label>
   );
 }
 
@@ -393,7 +413,7 @@ export function Onboarding({ open, onOpenChange, onFinish, startStep = 0, mode =
   const close = (o) => { onOpenChange(o); if (!o) setTimeout(() => { setStep(startStep); setView(mode); }, 400); };
   return (
     <Sheet open={open} onOpenChange={close}>
-      {view !== 'newpass' && <div className="steps" aria-hidden="true">{[0, 1, 2].map((i) => <span key={i} className={clsx(i <= step && 'on')} />)}</div>}
+      {(view === 'signup' || step > 0) && <div className="steps" aria-hidden="true">{[0, 1, 2].map((i) => <span key={i} className={clsx(i <= step && 'on')} />)}</div>}
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={step + view} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.22, ease: EASE }}>
           {step === 0 && (view === 'newpass' ? <NewPassword onDone={() => close(false)} /> : <AuthForm mode={view} setMode={setView} />)}
@@ -412,7 +432,7 @@ export function Onboarding({ open, onOpenChange, onFinish, startStep = 0, mode =
             </>
           )}
           {step === 2 && (
-            <div className="welcome">
+            <div className="ob-done">
               <span className="app-icon big" aria-hidden="true"><Logo size={88} /></span>
               <Drawer.Title className="d-title center">{T("Todo listo")}</Drawer.Title>
               <Drawer.Description className="d-desc center">{L('Crea una carpeta para cada set que coleccionas y ve llenándola. Tienes 10 escaneos gratis cada mes.', 'Create a binder for each set you collect and start filling it. You get 10 free scans every month.')}</Drawer.Description>
