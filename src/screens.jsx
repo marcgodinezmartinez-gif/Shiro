@@ -16,7 +16,7 @@ import { signInWithPassword, signUp, resendConfirmation, sendPasswordReset, setN
 import { searchCards } from './lib/tcgdex.js';
 import { LangChips } from './binders.jsx';
 import { Welcome } from './welcome.jsx';
-import { InstallButton, useCanInstall } from './pwa.jsx';
+import { InstallButton, useCanInstall, BUILD_ID } from './pwa.jsx';
 
 /* ---------- Texto largo ---------- */
 export function Article({ blocks }) {
@@ -562,6 +562,7 @@ export function Settings({ me, profile, go, onLogout, lang, setLang, onSaveProfi
         <h2>{L('Idioma', 'Language')}</h2>
         <div className="setting"><span><b>{L('Idioma de la web', 'Site language')}</b><span>{L('Textos, guías y noticias.', 'Text, guides and news.')}</span></span><LangSwitch lang={lang} setLang={setLang} /></div>
         <InstallSetting />
+        <UpdateSetting />
       </div>
       <div className="settings-group">
         <h2>{T("Privacidad")}</h2>
@@ -833,4 +834,25 @@ function InstallSetting() {
   const can = useCanInstall();
   if (!can) return null;
   return <div className="setting"><span><b>{L('App en el móvil', 'App on your phone')}</b><span>{L('Instala Shiro en tu pantalla de inicio.', 'Install Shiro on your home screen.')}</span></span><InstallButton size="sm" /></div>;
+}
+
+function UpdateSetting() {
+  const [state, setState] = useState('idle');
+  const check = async () => {
+    setState('checking');
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (!reg) { location.reload(); return; }
+      await reg.update();
+      const w = reg.installing || reg.waiting;
+      if (w) { setState('found'); const go = () => w.postMessage('skipWaiting'); if (w.state === 'installed') go(); else w.addEventListener('statechange', () => w.state === 'installed' && go()); }
+      else setState('latest');
+    } catch { setState('latest'); }
+  };
+  return (
+    <div className="setting">
+      <span><b>{L('Versión', 'Version')} {BUILD_ID}</b><span>{state === 'latest' ? L('Tienes la última versión.', 'You have the latest version.') : state === 'found' ? L('Actualizando…', 'Updating…') : L('Comprueba si hay una versión nueva.', 'Check for a new version.')}</span></span>
+      <Button size="sm" variant="secondary" disabled={state === 'checking' || state === 'found'} onClick={check}>{state === 'checking' ? L('Buscando…', 'Checking…') : L('Buscar actualizaciones', 'Check for updates')}</Button>
+    </div>
+  );
 }

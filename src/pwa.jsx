@@ -30,7 +30,7 @@ export function registerSW() {
   if (!('serviceWorker' in navigator) || location.hostname === 'localhost') return;
   window.addEventListener('load', async () => {
     try {
-      const reg = await navigator.serviceWorker.register('/sw.js');
+      const reg = await navigator.serviceWorker.register(`/sw.js?v=${__BUILD__}`);
       const offer = (w) => toast(L('Hay una versión nueva de Shiro', 'A new version of Shiro is available'), {
         duration: Infinity,
         action: { label: L('Actualizar', 'Update'), onClick: () => w.postMessage('skipWaiting') },
@@ -42,7 +42,8 @@ export function registerSW() {
       });
       let reloaded = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
-      setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
+      setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
     } catch {}
   });
 }
@@ -109,3 +110,5 @@ export function InstallBanner() {
     </aside>
   );
 }
+
+export const BUILD_ID = typeof __BUILD__ !== 'undefined' ? __BUILD__ : 'dev';
