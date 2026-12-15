@@ -8,6 +8,7 @@ import { Button, HoloCard } from './ui.jsx';
 import { T, L } from './i18n.js';
 import { getSet, getSets, searchCards, langTag } from './lib/tcgdex.js';
 import { LangChips } from './binders.jsx';
+import { GradeTool, measureBorders, centeringFrom } from './grading.jsx';
 
 const MONTH = () => new Date().toISOString().slice(0, 7);
 export const FREE_SCANS = 10;
@@ -169,10 +170,12 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
   const [stream, setStream] = useState(null);
   const [torch, setTorch] = useState(null); // null = el móvil no tiene linterna controlable
   const [saving, setSaving] = useState(false);
+  const [gradeIdx, setGradeIdx] = useState(null);
   const fileRef = useRef(null);
   const galleryRef = useRef(null);
   const videoRef = useRef(null);
   const workerRef = useRef(null);
+  const shotRef = useRef(null);
   const left = pro ? Infinity : Math.max(0, FREE_SCANS - scansUsed());
 
   const stopCam = () => { setStream((st) => { st?.getTracks().forEach((t) => t.stop()); return null; }); };
@@ -201,7 +204,7 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
   useEffect(() => {
     const v = videoRef.current;
     if (step === 'pick' && v && stream && v.srcObject !== stream) { v.srcObject = stream; v.play().catch(() => {}); }
-  }, [step, stream, cam]);
+  }, [step, stream, cam, gradeIdx]);
   // Al cerrar el escáner se apaga la cámara
   useEffect(() => () => { setStream((st) => { st?.getTracks().forEach((t) => t.stop()); return null; }); workerRef.current?.then((w) => w.terminate()).catch(() => {}); }, []);
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
@@ -244,6 +247,17 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       // Si la carta no llena la foto (galería), la recortamos para que las zonas del número coincidan
       let img = photoImg;
       try { const box = detectCard(photoImg); if (box) img = cropTo(photoImg, box); } catch {}
+      // Foto de la carta (recortada) para la nota y una primera estimación del centrado
+      try {
+        const W = img.naturalWidth ?? img.width, H = img.naturalHeight ?? img.height, k = Math.min(1, 1000 / W);
+        const cv = document.createElement('canvas'); cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        const m = measureBorders(cv);
+        // Solo damos nota automática si la medición es coherente; descentrados fuertes en una foto suelen ser
+        // errores de medición (reflejos, marcos holográficos), así que en ese caso pedimos revisarla
+        const cc = m.ok ? centeringFrom(m.lines) : null;
+        shotRef.current = { src: cv.toDataURL('image/jpeg', 0.88), g: { lines: m.lines, auto: !!(cc && cc.worst <= 62) }, grade: cc && cc.worst <= 62 ? cc.cap : null };
+      } catch { shotRef.current = null; }
       const worker = await getWorker();
       setProgress((v) => Math.max(v, 15));
       // Varias lecturas rápidas de la zona del número (distintos recortes, contrastes y modos) y votación
@@ -317,7 +331,11 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
         let mine = null; try { mine = dhash(img); } catch {}
         if (mine) {
           found = await Promise.all(found.map(async (c) => {
-            try { const ci = await loadImg(c.src ?? c.img); return { ...c, look: hashSim(mine, dhash(ci)) }; } catch { return c; }
+            try {
+              const ci = await loadImg(c.src ?? c.img);
+              let cc = ci; try { const bx = detectCard(ci); if (bx) cc = cropTo(ci, bx); } catch {} // fotos con margen: recortamos igual que la tuya
+              return { ...c, look: Math.max(hashSim(mine, dhash(ci)), hashSim(mine, dhash(cc))) };
+            } catch { return c; }
           }));
         }
       }
@@ -325,6 +343,11 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       found.sort((a, b) => rank(b) - rank(a));
       setProgress(100);
       setCands(found.slice(0, 6));
+      // Elección automática si el dibujo encaja claramente con una sola carta
+      const [a1, a2] = found;
+      const sure = a1 && (a1.look ?? 0) >= 0.72 && (!a2 || (a1.look ?? 0) - (a2.look ?? 0) >= 0.15);
+      const alone = a1 && !a2 && ranked[0]?.v >= 4 && (a1.look == null || a1.look >= 0.65);
+      if (sure || alone) { keep(a1, found.slice(0, 6)); return; }
       setStep(found.length ? 'results' : 'fail');
     } catch (e) {
       workerRef.current = null; // si el lector falló, se vuelve a crear en el siguiente intento
@@ -332,18 +355,36 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
     }
   };
 
-  const keep = (c) => { setTray((t) => [...t, { id: c.id, lang: c.lang ?? cl, name: c.name, src: c.src, setName: c.setName }]); setCands([]); setStep('pick'); };
+  // Apunta la carta en la lista y vuelve a la cámara. Si fue automático, se guarda la alternativa por si hay que cambiarla.
+  const [last, setLast] = useState(null);
+  const keep = (c, alts = null) => {
+    const sh = shotRef.current;
+    const item = { id: c.id, lang: c.lang ?? cl, name: c.name, src: c.src, setName: c.setName, shot: sh?.src, g: sh?.g, grade: sh?.grade ?? null, gradeAuto: true };
+    setTray((t) => [...t, item]);
+    setLast(alts ? { item, alts } : null);
+    setCands([]); setStep('pick');
+  };
+  const change = () => { // «No es esta»: quita la última y enseña las demás opciones
+    if (!last) return;
+    setTray((t) => t.filter((x) => x !== last.item));
+    setCands(last.alts); setLast(null); setStep('results');
+  };
   const saveAll = async () => { setSaving(true); await onAddAll(tray); setSaving(false); setTray([]); };
 
   const Tray = () => tray.length > 0 && (
     <div className="scan-tray">
       <div className="scan-tray-list" aria-label={L('Escaneadas', 'Scanned')}>
         {tray.map((t, i) => (
-          <button key={i} className="scan-tray-item" onClick={() => setTray((x) => x.filter((_, j) => j !== i))} aria-label={L(`Quitar ${t.name}`, `Remove ${t.name}`)}>
-            <img src={t.src} alt="" /><span aria-hidden="true">×</span>
-          </button>
+          <div key={i} className="scan-tray-item">
+            <button className="sti-card" onClick={() => t.shot && setGradeIdx(i)} aria-label={L(`Nota de ${t.name}`, `Grade ${t.name}`)}>
+              <img src={t.src} alt="" />
+              <em className={clsx(t.grade == null && 'is-empty')}>{t.grade != null ? `${t.gradeAuto ? '≈' : ''}${t.grade}` : L('Nota', 'Grade')}</em>
+            </button>
+            <button className="sti-x" onClick={() => setTray((x) => x.filter((_, j) => j !== i))} aria-label={L(`Quitar ${t.name}`, `Remove ${t.name}`)}>×</button>
+          </div>
         ))}
       </div>
+      <p className="footnote">{L('Toca una carta para ver o ajustar su nota. ≈ es solo por centrado; «Nota» significa que conviene revisarla.', 'Tap a card to see or adjust its grade. ≈ is centering only; “Grade” means it needs a quick check.')}</p>
       <Button size="lg" className="full" disabled={saving} onClick={saveAll}>
         {saving ? L('Guardando…', 'Saving…') : L(`Añadir ${tray.length} ${tray.length === 1 ? 'carta' : 'cartas'} a mi carpeta`, `Add ${tray.length} ${tray.length === 1 ? 'card' : 'cards'} to my binder`)}
       </Button>
@@ -357,7 +398,12 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
         ? L('Encaja la carta en el marco, de frente y sin reflejos, y pulsa el botón.', 'Fit the card in the frame, straight on and without glare, then press the button.')
         : L('Haz una foto de la carta entera, de frente y sin reflejos. Leemos el nombre y el número de la esquina.', 'Take a photo of the whole card, straight on and without glare. We read the name and the corner number.')}</Drawer.Description>
 
-      {step === 'pick' && (
+      {gradeIdx != null && tray[gradeIdx] && (
+        <GradeTool key={gradeIdx} src={tray[gradeIdx].shot} initial={tray[gradeIdx].g}
+          onCancel={() => setGradeIdx(null)}
+          onSave={(r) => { setTray((t) => t.map((x, j) => (j === gradeIdx ? { ...x, grade: r.grade, gradeAuto: false, g: r } : x))); setGradeIdx(null); }} />
+      )}
+      {gradeIdx == null && step === 'pick' && (
         <>
           <LangChips value={cl} onChange={setCl} label={L('Idioma de la carta', 'Card language')} />
           {cam === 'on' ? (
@@ -382,11 +428,18 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
               : <Button size="lg" onClick={() => (cam === 'idle' ? startCam() : fileRef.current?.click())}>{cam === 'idle' ? L('Abrir cámara', 'Open camera') : L('Hacer foto', 'Take photo')}</Button>}
             <Button size="lg" variant="secondary" onClick={() => galleryRef.current?.click()}>{L('Elegir de la galería', 'Choose from gallery')}</Button>
           </div>
+          {last && (
+            <div className="scan-auto" role="status">
+              <img src={last.item.src} alt="" />
+              <span><b>{last.item.name}</b><small>{last.item.setName} · {langTag(last.item.lang)}</small></span>
+              <button className="text-btn" onClick={change}>{L('No es esta', 'Not this one')}</button>
+            </div>
+          )}
           <Tray />
           <p className="footnote center">{pro ? L('Escaneos ilimitados con Pro.', 'Unlimited scans with Pro.') : L(`Te quedan ${left} escaneos gratis este mes.`, `You have ${left} free scans left this month.`)}</p>
         </>
       )}
-      {step === 'reading' && (
+      {gradeIdx == null && step === 'reading' && (
         <>
           <div className="viewfinder has-card is-reading">{photo && <img src={photo} alt={L('Tu foto', 'Your photo')} />}</div>
           <Progress.Root value={progress} className="progress">
@@ -397,9 +450,9 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
         </>
       )}
 
-      {step === 'results' && (
+      {gradeIdx == null && step === 'results' && (
         <>
-          <p className="scan-read">{L('Hemos leído', 'We read')} <b>{[/^[\p{L}][\p{L}\s'.-]{2,}$/u.test(read.name.trim()) ? read.name.trim() : null, read.num ? `${String(read.num.n).padStart(3, '0')}/${read.num.total}` : null].filter(Boolean).join(' · ') || '—'}</b>. {L('Toca tu carta para apuntarla y seguir escaneando.', 'Tap your card to add it to the list and keep scanning.')}</p>
+          <p className="scan-read">{L('Hemos leído', 'We read')} <b>{[(/^[\p{L}][\p{L}\s'.-]{2,}$/u.test(read.name.trim()) && /\p{L}{4,}/u.test(read.name)) ? read.name.trim() : null, read.num ? `${String(read.num.n).padStart(3, '0')}/${read.num.total}` : null].filter(Boolean).join(' · ') || '—'}</b>. {L('Toca tu carta para apuntarla y seguir escaneando.', 'Tap your card to add it to the list and keep scanning.')}</p>
           <div className="scan-cands">
             {cands.map((c) => (
               <button key={c.id} className="tile" onClick={() => keep(c)}>

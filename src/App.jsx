@@ -11,7 +11,7 @@ import { T, L, LOCALE } from './i18n.js';
 import { Avatar, Button, HoloCard, Icon, Logo, Wordmark, Sheet, eur, reduced } from './ui.jsx';
 import { Community, Forum, News, Profile, SEED_POSTS } from './pages.jsx';
 import { setLangGlobal, LANG } from './i18n.js';
-import { supabase, getProfile, updateProfile, getCollection, addCards, setCopies, getPriceHistory, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, getFollowingIds, getWishlist, setWish, setForTrade, getNotifications, markNotificationsRead, unreadMessages, deletePost, exportMyData, deleteMyAccount, signOut, ago, isPro } from './lib/supabase.js';
+import { supabase, getProfile, updateProfile, getCollection, addCards, setCopies, getPriceHistory, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, getFollowingIds, getWishlist, setWish, setForTrade, getNotifications, markNotificationsRead, unreadMessages, deletePost, exportMyData, deleteMyAccount, signOut, ago, isPro, setGrade } from './lib/supabase.js';
 import { getCard, langName, langTag, VARIANTS, variantPrice } from './lib/tcgdex.js';
 import { BinderView, NewBinderSheet, Shelf } from './binders.jsx';
 import { Explore, SetPage } from './explore.jsx';
@@ -621,13 +621,17 @@ export default function App() {
   const addScanned = async (list) => {
     if (!session) { setScanOpen(false); setTimeout(() => openAuth('signup'), 300); toast(L('Crea tu cuenta para guardar las cartas', 'Create an account to save the cards')); return; }
     const groups = new Map();
-    list.forEach((t) => { const k = t.id + '|' + t.lang; groups.set(k, { ...t, n: (groups.get(k)?.n ?? 0) + 1 }); });
+    list.forEach((t) => { const k = t.id + '|' + t.lang; const g = groups.get(k); groups.set(k, { ...t, n: (g?.n ?? 0) + 1, grade: t.grade ?? g?.grade ?? null }); });
     let ok = 0;
     for (const t of groups.values()) {
       const c = await resolve(t.id, t.lang);
       if (!c) continue;
       const cur = ownedRef.current.find((o) => o.id === c.id && o.lang === t.lang);
       await changeCopies({ ...c, lang: t.lang }, 'normal', (cur?.copies?.normal ?? 0) + t.n, true);
+      if (t.grade != null) {
+        await setGrade(c.id, t.lang, t.grade).catch(() => {});
+        setOwned((o) => o.map((x) => (x.id === c.id && x.lang === t.lang ? { ...x, grade: t.grade } : x)));
+      }
       ok += t.n;
     }
     toast(L(`${ok} ${ok === 1 ? 'carta añadida' : 'cartas añadidas'} a tu carpeta`, `${ok} ${ok === 1 ? 'card' : 'cards'} added to your binder`));

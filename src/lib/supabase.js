@@ -70,6 +70,11 @@ export async function setCopies({ card_id, lang, variant, set_id, qty }) {
   if (error) throw error;
 }
 
+export async function setGrade(card_id, lang, grade) {
+  const { error } = await supabase.from('collection_items').update({ grade }).eq('card_id', card_id).eq('lang', lang);
+  if (error) throw error;
+}
+
 export async function removeCard(cardId, lang) {
   const { error } = await supabase.from('collection_items').delete().eq('card_id', cardId).eq('lang', lang);
   if (error) throw error;
