@@ -8,6 +8,7 @@ import { Button, HoloCard } from './ui.jsx';
 import { T, L } from './i18n.js';
 import { getSet, getSets, searchCards, langTag } from './lib/tcgdex.js';
 import { GradeTool, measureBorders, centeringFrom } from './grading.jsx';
+import { embed, matchCatalog, matchLocal, warmVisual } from './lib/visual.js';
 
 const MONTH = () => new Date().toISOString().slice(0, 7);
 export const FREE_SCANS = 10;
@@ -157,6 +158,20 @@ function totalVariants(total) {
   return new Set(out.map(Number));
 }
 
+// Idioma de una carta occidental por la etiqueta de los PS: HP (inglés), PS (español, italiano, portugués), PV (francés), KP (alemán)
+async function westernLang(worker, img, prefer) {
+  await worker.setParameters({ tessedit_char_whitelist: 'HPSVK', tessedit_pageseg_mode: '11' });
+  let t = '';
+  for (const mode of ['dark', 'gray']) t += ' ' + (await worker.recognize(strip(img, 0.02, 0.1, 0.5, 0.86, 90, mode))).data.text;
+  t = t.toUpperCase();
+  if (/\bKP\b|KP/.test(t)) return 'de';
+  if (/PV/.test(t)) return 'fr';
+  if (/PS/.test(t)) return ['es', 'it', 'pt'].includes(prefer) ? prefer : 'es';
+  return 'en';
+}
+// Seguridad (0-100) según lo parecida que es la mejor y lo lejos que queda la siguiente carta distinta
+const visualConf = (s1, s2) => Math.round(100 * (Math.min(1, Math.max(0, (s1 - 0.82) / 0.12)) * 0.55 + Math.min(1, Math.max(0, (s1 - s2) / 0.08)) * 0.45));
+
 export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch, onClose }) {
   const cl = lang === 'en' ? 'en' : 'es'; // solo para desempatar: el idioma real sale de la carta que encaja
   const [step, setStep] = useState('pick'); // pick | reading | results | fail | limit
@@ -208,6 +223,7 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
   useEffect(() => () => { setStream((st) => { st?.getTracks().forEach((t) => t.stop()); return null; }); workerRef.current?.then((w) => w.terminate()).catch(() => {}); }, []);
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
 
+  useEffect(() => { warmVisual(); }, []);
   const getWorker = async () => {
     const langs = ['eng'];
     if (workerRef.current && workerRef.current.langs === langs.join()) return workerRef.current;
@@ -261,6 +277,36 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       } catch { shotRef.current = null; }
       const worker = await getWorker();
       setProgress((v) => Math.max(v, 15));
+
+      let counted = false;
+      // 1) Búsqueda por imagen en todo el catálogo (y en tus cartas de ejemplo)
+      let visual = [];
+      try {
+        const vec = await embed(img);
+        const [cat, loc] = await Promise.all([matchCatalog(vec, 30).catch(() => []), matchLocal(vec, localCards, loadImg)]);
+        const setNames = new Map();
+        for (const lg of [...new Set(cat.map((r) => r.lang))]) (await getSets(lg).catch(() => [])).forEach((x) => setNames.set(`${lg}|${x.id}`, x.name));
+        visual = [
+          ...cat.map((r) => ({ id: r.card_id, lang: r.lang, name: r.name, localId: r.local_id, setTotal: r.set_total, src: `${r.image}/low.webp`, setName: setNames.get(`${r.lang}|${r.set_id}`) ?? r.set_id, similarity: r.similarity })),
+          ...loc.map((c) => ({ ...c, local: true, lang: c.lang ?? 'ja', localId: String(parseInt(c.num, 10)), setTotal: parseInt((c.num || '').split('/')[1], 10), setName: '30th Celebration' })),
+        ].sort((a, b) => b.similarity - a.similarity);
+      } catch {}
+      setProgress((v) => Math.max(v, 35));
+      const pickVisual = async (top, conf) => {
+        // cartas occidentales comparten dibujo: el idioma lo decide la etiqueta de los PS
+        const lang = top.local || top.lang === 'ja' ? top.lang : await westernLang(worker, img, cl);
+        if (!counted) markScan();
+        const alts = visual.filter((c, i, a) => a.findIndex((x) => x.id === c.id && x.lang === c.lang) === i).slice(0, 6)
+          .map((c) => ({ ...c, conf: visualConf(c.similarity, top === c ? (visual.find((x) => x.id !== top.id)?.similarity ?? 0) : top.similarity) }));
+        setRead({ name: '', num: top.localId ? { n: parseInt(top.localId, 10), total: top.setTotal } : null });
+        keep({ ...top, lang, conf }, alts);
+      };
+      if (visual.length) {
+        const top = visual[0], next = visual.find((x) => x.id !== top.id);
+        const conf = visualConf(top.similarity, next?.similarity ?? 0);
+        if (conf >= 70) { await pickVisual(top, conf); setProgress(100); return; }
+      }
+
       // Varias lecturas rápidas de la zona del número (distintos recortes, contrastes y modos) y votación
       const votes = new Map();
       const vote = (text, w = 1) => {
@@ -284,14 +330,31 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
         for (const mode of ['gray', 'dark']) vote((await worker.recognize(strip(img, 0.92, 0.99, 0.5, 0.98, 90, mode))).data.text);
       }
       const ranked = [...votes.values()].sort((a, b) => b.v - a.v);
+      // 2) Si la imagen dudaba, el número decide entre las candidatas visuales
+      if (visual.length && ranked.length) {
+        const nset = new Set(ranked.slice(0, 3).map((x) => x.n));
+        const hit = visual.slice(0, 15).find((c) => nset.has(parseInt(c.localId, 10)));
+        if (hit) {
+          const next = visual.find((x) => x.id !== hit.id);
+          await pickVisual(hit, Math.max(75, visualConf(hit.similarity, next?.similarity ?? 0)));
+          setProgress(100); return;
+        }
+      }
       const num = ranked[0] ?? null;
       // Nombre: franja superior, texto libre
       await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '6' });
       const top = await worker.recognize(strip(img, 0.025, 0.085, 0.12, 0.72, 90));
-      markScan();
+      markScan(); counted = true;
       setProgress(85);
       const name = top.data.text.split('\n').map((x) => x.trim()).filter((x) => x.length > 2).sort((a, b) => b.length - a.length)[0] ?? '';
       setRead({ name, num });
+      const showVisual = () => {
+        const list = visual.filter((c, i, a) => a.findIndex((x) => x.id === c.id && x.lang === c.lang) === i).slice(0, 6);
+        const t = list[0], nx = list[1];
+        setCands(list.map((c, i) => ({ ...c, conf: visualConf(c.similarity, i === 0 ? nx?.similarity ?? 0 : t.similarity) })));
+        setProgress(100); setStep('results');
+      };
+      if (!num && visual.length) { showVisual(); return; }
       if (!num) {
         // Sin número legible: buscamos por el nombre leído
         const q = norm(name).split(' ').filter((w) => w.length > 2).slice(0, 2).join(' ');
@@ -358,6 +421,7 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       const sure = a1 && (a1.look ?? 0) >= 0.72 && (!a2 || (a1.look ?? 0) - (a2.look ?? 0) >= 0.15);
       const alone = a1 && !a2 && ranked[0]?.v >= 4 && (a1.look == null || a1.look >= 0.65);
       if (sure || alone || found[0].conf >= 75) { keep(found[0], found.slice(0, 6)); return; }
+      if (!found.length && visual.length) { showVisual(); return; }
       setStep(found.length ? 'results' : 'fail');
     } catch (e) {
       workerRef.current = null; // si el lector falló, se vuelve a crear en el siguiente intento

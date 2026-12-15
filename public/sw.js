@@ -3,6 +3,8 @@ const VERSION = 'shiro-' + (new URL(location.href).searchParams.get('v') || 'v1'
 const SHELL = `${VERSION}-shell`, STATIC = `${VERSION}-static`;
 // Estas no dependen de la versión: el lector del escáner y las imágenes de cartas no se vuelven a descargar
 const TESS = 'shiro-tess', IMAGES = 'shiro-images', DATA = 'shiro-data', KEEP = [TESS, IMAGES, DATA];
+// el modelo de huellas cambia poco: se guarda aparte por versión del archivo
+
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png'])));
@@ -57,7 +59,7 @@ self.addEventListener('fetch', (e) => {
     // Páginas: siempre la versión más nueva; sin conexión, la última guardada
     if (req.mode === 'navigate') { e.respondWith(networkFirst(req, SHELL, '/')); return; }
     // Archivos con huella (no cambian), el lector del escáner, iconos y cartas de ejemplo
-    if (url.pathname.startsWith('/tess/')) { e.respondWith(cacheFirst(req, TESS)); return; }
+    if (/^\/(tess|tfjs|model)\//.test(url.pathname)) { e.respondWith(cacheFirst(req, TESS)); return; }
     if (/^\/(assets|icons|img)\//.test(url.pathname)) { e.respondWith(cacheFirst(req, STATIC)); return; }
     return;
   }

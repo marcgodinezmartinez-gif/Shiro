@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|img/|icons/|tess/|sw.js|manifest.webmanifest|sitemap.xml|robots.txt|favicon).*)",
+      "source": "/((?!api/|assets/|img/|icons/|tess/|tfjs/|model/|sw.js|manifest.webmanifest|sitemap.xml|robots.txt|favicon).*)",
       "destination": "/index.html"
     }
   ],
@@ -43,6 +43,15 @@
         {
           "key": "Content-Type",
           "value": "application/manifest+json"
+        }
+      ]
+    },
+    {
+      "source": "/(model|tfjs)/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=2592000"
         }
       ]
     }

@@ -94,3 +94,14 @@ React 18, Vite, Base UI (componentes), Sonner (avisos), Motion (animaciones), Nu
    - `SUPABASE_SECRET_KEY` (la clave secreta de Supabase; solo aquí, nunca en el código)
    - `SITE_URL` (tu dominio, sin barra final)
 6. Redespliega en Vercel. Prueba primero en modo test con la tarjeta 4242 4242 4242 4242.
+
+## Escáner por imagen (búsqueda visual)
+
+1. Ejecuta `supabase/migrations/0010_busqueda_visual.sql` en Supabase (activa pgvector y crea `card_vectors` y `match_cards`).
+2. En GitHub → **Actions → «Índice visual del escáner» → Run workflow**. Cada ejecución añade hasta 15 000 cartas
+   (inglés y japonés) y tarda 1–3 horas; lánzala 2–3 veces seguidas hasta que diga «Cartas nuevas a procesar: 0».
+   Después se ejecuta sola cada noche para añadir las cartas nuevas.
+3. Mientras el índice esté vacío, el escáner sigue funcionando con la lectura del número.
+
+El modelo (`public/model`, MobileNetV2 de nsfwjs, MIT) y la matriz de proyección (`src/lib/embed.js`) deben ser
+los mismos en la web y en el índice: si se cambia cualquiera de los dos, hay que vaciar `card_vectors` y regenerarlo.

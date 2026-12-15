@@ -1,0 +1,28 @@
+name: Índice visual del escáner
+
+on:
+  schedule:
+    - cron: '43 2 * * *'   # cada noche: añade las cartas nuevas del catálogo
+  workflow_dispatch:
+    inputs:
+      max:
+        description: 'Cartas nuevas como máximo en esta ejecución'
+        default: '15000'
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Calcular huellas y guardarlas en Supabase
+        run: node scripts/build-visual-index.mjs
+        env:
+          SUPABASE_URL: https://ommuqnczpgaaoxphrufu.supabase.co
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          MAX: ${{ github.event.inputs.max || '15000' }}
