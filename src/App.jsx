@@ -817,7 +817,7 @@ export default function App() {
           wish={wishFor(selected ?? lastSel.current)} onWish={changeWish} onExplore={(q) => { setSelected(null); q.setId ? openSet(q.setId, (selected ?? lastSel.current).lang) : openPokemon(q); }} />
       </Sheet>
       <Sheet open={scanOpen} onOpenChange={setScanOpen}>
-        <Scanner key={scanKey} lang={lang} pro={isPro(profile)} onClose={() => setScanOpen(false)}
+        <Scanner key={scanKey} lang={lang} pro={isPro(profile)} localCards={[...START, DEMO]} onClose={() => setScanOpen(false)}
           onPick={(id, l) => { setScanOpen(false); setTimeout(() => openCard(id, l), 250); }}
           onAddAll={addScanned}
           onSearch={(name) => { setScanOpen(false); setPokemon(null); setQuery(name || ''); go('cartas'); }} />

@@ -6,7 +6,7 @@ import { Drawer } from '@base-ui/react/drawer';
 import { Progress } from '@base-ui/react/progress';
 import { Button, HoloCard } from './ui.jsx';
 import { T, L } from './i18n.js';
-import { getSet, getSets, searchCards } from './lib/tcgdex.js';
+import { getSet, getSets, searchCards, langTag } from './lib/tcgdex.js';
 import { LangChips } from './binders.jsx';
 
 const MONTH = () => new Date().toISOString().slice(0, 7);
@@ -157,7 +157,7 @@ function totalVariants(total) {
   return new Set(out.map(Number));
 }
 
-export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
+export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch, onClose }) {
   const [cl, setCl] = useState(lang === 'en' ? 'en' : 'es');
   const [step, setStep] = useState('pick'); // pick | reading | results | fail | limit
   const [photo, setPhoto] = useState(null);
@@ -303,13 +303,16 @@ export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
             .map((c) => ({ ...c, lang: lg, setName: full.name, score: similarity(name, c.name) * 0.5 + nums.get(parseInt(c.localId, 10)) * 0.5 }));
         }))).flat();
       };
-      const order = [...new Set([/[\u3040-\u30ff\u4e00-\u9fff]/.test(name) ? 'ja' : cl, cl, 'ja', 'en'])];
-      let found = [];
-      for (const lg of order) {
-        found = await findIn(lg);
-        if (found.length) { if (lg !== cl) setCl(lg); break; }
-      }
-      found = found.slice(0, 12);
+      // Candidatas en todos los idiomas a la vez (la misma numeración existe en sets de varios idiomas):
+      // decide el parecido del dibujo, no el primer set que encaje
+      const order = [...new Set([cl, 'ja', 'en'])];
+      let found = (await Promise.all(order.map(findIn))).flat().map((c) => ({ ...c, score: c.score + (c.lang === cl ? 0.05 : 0) }));
+      // Cartas de la colección de ejemplo (fotos propias, 30th Celebration japonesa)
+      localCards.forEach((c) => {
+        const [n, t] = (c.num || '').split('/').map((x) => parseInt(x, 10));
+        if (nums.has(n) && want.has(t)) found.push({ ...c, localId: String(n), setName: '30th Celebration', lang: c.lang ?? 'ja', score: similarity(name, c.name) * 0.5 + nums.get(n) * 0.5 });
+      });
+      found = found.sort((a, b) => b.score - a.score).slice(0, 16);
       if (found.length > 1) {
         let mine = null; try { mine = dhash(img); } catch {}
         if (mine) {
@@ -318,7 +321,8 @@ export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
           }));
         }
       }
-      found.sort((a, b) => (b.score * 0.6 + (b.look ?? 0.5) * 0.4) - (a.score * 0.6 + (a.look ?? 0.5) * 0.4));
+      const rank = (c) => c.score * 0.4 + (c.look ?? 0.5) * 0.6;
+      found.sort((a, b) => rank(b) - rank(a));
       setProgress(100);
       setCands(found.slice(0, 6));
       setStep(found.length ? 'results' : 'fail');
@@ -395,12 +399,12 @@ export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
 
       {step === 'results' && (
         <>
-          <p className="scan-read">{L('Hemos leído', 'We read')} <b>{read.name || '—'}</b>{read.num ? ` · ${read.num.n}/${read.num.total}` : ''}. {L('Toca tu carta para apuntarla y seguir escaneando.', 'Tap your card to add it to the list and keep scanning.')}</p>
+          <p className="scan-read">{L('Hemos leído', 'We read')} <b>{[/^[\p{L}][\p{L}\s'.-]{2,}$/u.test(read.name.trim()) ? read.name.trim() : null, read.num ? `${String(read.num.n).padStart(3, '0')}/${read.num.total}` : null].filter(Boolean).join(' · ') || '—'}</b>. {L('Toca tu carta para apuntarla y seguir escaneando.', 'Tap your card to add it to the list and keep scanning.')}</p>
           <div className="scan-cands">
             {cands.map((c) => (
               <button key={c.id} className="tile" onClick={() => keep(c)}>
                 <HoloCard c={c} tilt={8} />
-                <span className="tile-meta"><span>{c.name}</span><b>{c.setName}</b></span>
+                <span className="tile-meta"><span>{c.name}</span><b>{c.setName} · {langTag(c.lang ?? cl)}</b></span>
               </button>
             ))}
           </div>
