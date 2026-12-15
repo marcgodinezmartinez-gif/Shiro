@@ -67,7 +67,7 @@ const Icon = {
 };
 
 /* ---------- Cabecera de valor ---------- */
-export function ValueHero({ owned, total, history, onScan, onSearch, onNewBinder, onTrades }) {
+export function ValueHero({ owned, total, history, onScan, onSearch, onBinders, onTrades }) {
   const [range, setRange] = useState(30);
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE) === '1'; } catch { return false; } });
   const toggle = () => setHidden((h) => { try { localStorage.setItem(HIDE, h ? '0' : '1'); } catch {} return !h; });
@@ -124,7 +124,7 @@ export function ValueHero({ owned, total, history, onScan, onSearch, onNewBinder
       <nav className="qactions" aria-label={L('Acciones rápidas', 'Quick actions')}>
         <button onClick={onScan}><span className="qa-ico is-main">{Icon.scan}</span>{L('Escanear', 'Scan')}</button>
         <button onClick={onSearch}><span className="qa-ico">{Icon.search}</span>{L('Buscar', 'Search')}</button>
-        <button onClick={onNewBinder}><span className="qa-ico">{Icon.binder}</span>{L('Carpeta', 'Binder')}</button>
+        <button onClick={onBinders}><span className="qa-ico">{Icon.binder}</span>{L('Carpetas', 'Binders')}</button>
         <button onClick={onTrades}><span className="qa-ico">{Icon.swap}</span>{L('Cambios', 'Trades')}</button>
       </nav>
     </div>

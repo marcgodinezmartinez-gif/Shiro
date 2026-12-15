@@ -120,8 +120,9 @@ export async function getBinders(userId) {
 }
 
 export async function addBinder(set_id, lang) {
-  const { error } = await supabase.from('binders').upsert({ set_id, lang }, { onConflict: 'user_id,set_id,lang', ignoreDuplicates: true });
-  if (error) throw error;
+  // insert simple: si ya existía (clave duplicada) cuenta como hecho
+  const { error } = await supabase.from('binders').insert({ set_id, lang });
+  if (error && error.code !== '23505') { console.error('addBinder', error); throw error; }
 }
 
 export async function removeBinder(set_id, lang) {

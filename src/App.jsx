@@ -547,7 +547,8 @@ export default function App() {
   };
   const createBinder = async (setId, l) => {
     if (!session) { setNewBinder(false); setTimeout(() => openAuth('signup'), 300); return; }
-    try { await addBinder(setId, l); } catch { toast(L('No se pudo crear la carpeta', 'Could not create the binder')); return; }
+    if (binderRows.some((b) => b.set_id === setId && b.lang === l)) { setNewBinder(false); openBinder(setId, l); return; }
+    try { await addBinder(setId, l); } catch (e) { toast(L('No se pudo crear la carpeta', 'Could not create the binder'), { description: e?.message }); return; }
     setBinderRows((r) => (r.some((b) => b.set_id === setId && b.lang === l) ? r : [...r, { set_id: setId, lang: l, created_at: new Date().toISOString() }]));
     setNewBinder(false);
     openBinder(setId, l);
@@ -631,7 +632,7 @@ export default function App() {
             <section className="hero hero-portfolio">
               <div className="hero-copy">
                 <ValueHero owned={owned} total={total} history={priceHistory} onScan={openScan}
-                  onSearch={() => go('explorar')} onNewBinder={() => setNewBinder(true)}
+                  onSearch={() => go('explorar')} onBinders={() => gridRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })}
                   onTrades={() => (session ? go('intercambios') : openAuth('signup'))} />
                 <PikaTracker owned={owned} onOpen={setSelected} />
               </div>
