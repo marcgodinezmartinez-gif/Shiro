@@ -9,6 +9,7 @@ import clsx from 'clsx';
 import { T, L, LOCALE } from './i18n.js';
 import { Avatar, Button, EASE, HoloCard, Icon, Sheet, eur, img } from './ui.jsx';
 import { Input } from '@base-ui/react/input';
+import { MoreMenu, useBlocked } from './moderation.jsx';
 import { getThreads, getReplies, createReply, createThread, setVote, ago } from './lib/supabase.js';
 import { getCard } from './lib/tcgdex.js';
 import { getComments, addComment, deleteComment } from './lib/supabase.js';
@@ -39,6 +40,7 @@ export function Post({ p, onOpenCard, onOpenUser }) {
           <span>@{p.handle}, {T(p.when)}</span>
         </div>
         <span className="chip">{T(p.tag)}</span>
+        {p.db && !p.mine && <MoreMenu type="post" id={p.id} userId={p.userId} userName={p.who} session={!!p.uid} onAuth={p.onAuth} />}
       </header>
       <p className="post-text">{T(p.text)}</p>
       {p.cards.length > 0 && (
@@ -86,11 +88,12 @@ function Comments({ p, onCount, onOpenUser }) {
     try { await deleteComment(id); setList((l) => l.filter((c) => c.id !== id)); onCount((n) => Math.max(0, n - 1)); }
     catch { toast(L('No se pudo borrar', 'Could not delete')); }
   };
+  const blocked = useBlocked();
   if (!p.db) return <p className="comments-note">{L('Esta publicación es de ejemplo y no admite comentarios.', 'This is a sample post and can’t be commented on.')}</p>;
   return (
     <div className="comments">
       {list === null && <p className="comments-note">{L('Cargando comentarios…', 'Loading comments…')}</p>}
-      {list?.map((c) => {
+      {list?.filter((c) => !blocked.has(c.user_id)).map((c) => {
         const name = c.author?.display_name || c.author?.username || 'Coleccionista';
         return (
           <div className="comment" key={c.id}>
@@ -101,6 +104,7 @@ function Comments({ p, onCount, onOpenUser }) {
               <p>{c.body}</p>
               {(c.user_id === p.uid || p.mine) && <button className="text-btn comment-del" onClick={() => remove(c.id)}>{L('Borrar', 'Delete')}</button>}
             </div>
+            {c.user_id !== p.uid && <MoreMenu type="comment" id={c.id} userId={c.user_id} userName={name} session={!!p.uid} onAuth={p.onAuth} className="comment-more" />}
           </div>
         );
       })}
@@ -125,7 +129,8 @@ export function Community({ me, posts, onPublish, attachCard, onOpenCard, onOpen
   const [attach, setAttach] = useState(false);
   const [filter, setFilter] = useState('todo');
   const following = new Set(followingIds ?? []);
-  const list = posts.filter((p) => filter === 'todo' || (filter === 'siguiendo' ? p.db && following.has(p.userId) : p.tag === filter));
+  const blocked = useBlocked();
+  const list = posts.filter((p) => !blocked.has(p.userId)).filter((p) => filter === 'todo' || (filter === 'siguiendo' ? p.db && following.has(p.userId) : p.tag === filter));
   const [busy, setBusy] = useState(false);
   const publish = async () => {
     if (!text.trim() || busy) return;
@@ -277,7 +282,7 @@ const THREADS = [
 const CAT_OPTIONS = ['Compras', 'Graduar', 'Japonés y chino', 'Falsificaciones', 'Intercambios'];
 const nameOf = (a) => a?.display_name || a?.username || 'Coleccionista';
 
-export function Forum({ me, uid, onOpenUser, focusId, onFocused }) {
+export function Forum({ me, uid, onOpenUser, focusId, onFocused, onAuth }) {
   const who = (name, handle) => (handle && onOpenUser ? <button className="name-link" onClick={(e) => { e.stopPropagation(); setOpen(null); onOpenUser(handle); }}>{name}</button> : name);
   const [cat, setCat] = useState('todo');
   const [open, setOpen] = useState(null);
@@ -293,16 +298,17 @@ export function Forum({ me, uid, onOpenUser, focusId, onFocused }) {
 
   const load = () => getThreads().then((rows) => setDb(rows.map((r) => ({
     id: r.id, db: true, cat: r.category, title: r.title, body: r.body, solved: r.solved,
-    who: nameOf(r.author), handle: r.author?.username, replies: r.replies?.[0]?.count ?? 0,
+    who: nameOf(r.author), handle: r.author?.username, userId: r.user_id, replies: r.replies?.[0]?.count ?? 0,
     votes: r.thread_votes.length, wasVoted: r.thread_votes.some((v) => v.user_id === uid),
     last: ago(r.last_activity, LANG), answers: [],
   })))).catch(() => {});
   useEffect(() => { load(); }, [uid]);
 
-  const all = [...db, ...THREADS];
+  const blocked = useBlocked();
+  const all = [...db.filter((x) => !blocked.has(x.userId)), ...THREADS];
   const list = all.filter((t) => cat === 'todo' || t.cat === cat).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
   const t = last.current;
-  const answers = t.db ? dbAnswers : [...t.answers, ...(replies[t.id] ?? [])];
+  const answers = (t.db ? dbAnswers : [...t.answers, ...(replies[t.id] ?? [])]).filter((a) => !blocked.has(a[4]));
 
   useEffect(() => {
     if (!focusId) return;
@@ -311,7 +317,7 @@ export function Forum({ me, uid, onOpenUser, focusId, onFocused }) {
   }, [focusId, db]);
   const openThread = (x) => {
     setOpen(x);
-    if (x.db) { setDbAnswers([]); getReplies(x.id).then((rs) => setDbAnswers(rs.map((r) => [nameOf(r.author), r.body, r.author?.username]))).catch(() => {}); }
+    if (x.db) { setDbAnswers([]); getReplies(x.id).then((rs) => setDbAnswers(rs.map((r) => [nameOf(r.author), r.body, r.author?.username, r.id, r.user_id]))).catch(() => {}); }
   };
   const isVoted = (x) => voted[x.id] ?? !!x.wasVoted;
   const vote = (x) => {
@@ -370,14 +376,16 @@ export function Forum({ me, uid, onOpenUser, focusId, onFocused }) {
       <Sheet wide open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
         <span className="chip">{T(t.cat)}</span>
         <Drawer.Title className="d-title">{t.db ? t.title : T(t.title)}</Drawer.Title>
-        <div className="op"><Avatar name={t.who} size={28} /><b>{t.db ? who(t.who, t.handle) : t.who}</b><span>{T("pregunta")}</span></div>
+        <div className="op"><Avatar name={t.who} size={28} /><b>{t.db ? who(t.who, t.handle) : t.who}</b><span>{T("pregunta")}</span>
+          {t.db && t.userId !== uid && <MoreMenu type="thread" id={t.id} userId={t.userId} userName={t.who} session={!!uid} onAuth={onAuth} className="op-more" />}</div>
         <Drawer.Description className="article">{t.db ? t.body : T(t.body)}</Drawer.Description>
         <div className="answers">
           <b className="answers-title">{answers.length ? L(`${answers.length} respuestas`, `${answers.length} replies`) : T('Aún no hay respuestas')}</b>
-          {answers.map(([w, a, h], i) => (
+          {answers.map(([w, a, h, rid, ruid], i) => (
             <div className="answer" key={i}>
               <Avatar name={w} size={32} official={w === 'Shiro'} />
               <div><b>{t.db ? who(w, h) : w}</b><p>{t.db ? a : T(a)}</p></div>
+              {t.db && rid && ruid !== uid && <MoreMenu type="reply" id={rid} userId={ruid} userName={w} session={!!uid} onAuth={onAuth} className="answer-more" />}
             </div>
           ))}
         </div>

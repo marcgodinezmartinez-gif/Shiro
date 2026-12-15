@@ -6,6 +6,7 @@ import { T, L, LOCALE } from './i18n.js';
 import { getFollowCounts, getFollowList, getPosts, getProfileByUsername, getThreads, getUserBinders, getUserCollection, setFollow, ago } from './lib/supabase.js';
 import { BinderView, Shelf } from './binders.jsx';
 import { Post } from './pages.jsx';
+import { MoreMenu } from './moderation.jsx';
 import { LANG } from './i18n.js';
 
 export function PublicProfile({ username, myId, session, hydrate, followingIds, onFollowChange, toPost, onOpenCard, onOpenMissing, onOpenUser, onOpenThread, onAuth, go, onMessage }) {
@@ -106,6 +107,7 @@ export function PublicProfile({ username, myId, session, hydrate, followingIds, 
             <div className="row-gap">
               <Button variant={iFollow ? 'secondary' : 'primary'} onClick={follow} disabled={busy} aria-pressed={!!iFollow}>{iFollow ? L('Siguiendo', 'Following') : L('Seguir', 'Follow')}</Button>
               <Button variant="secondary" onClick={() => onMessage(prof.id)}>{L('Mensaje', 'Message')}</Button>
+              <MoreMenu type="user" id={prof.id} userId={prof.id} userName={name} session={!!session} onAuth={onAuth} />
             </div>
           )}
       </div>

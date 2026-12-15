@@ -47,6 +47,7 @@ Cada `git push` a `main` vuelve a publicar la web sola.
 
 9. **Deseos, intercambios, mensajes y avisos:** ejecuta `0006_deseos_intercambios.sql`.
 10. **Permisos de tabla:** ejecuta `0007_permisos.sql` (arregla «No se pudo crear la carpeta» y otros 403).
+11. **Moderación:** ejecuta `0008_moderacion.sql`. Los reportes los ves en Table Editor → `reports_pending`.
 
 La URL y la clave publicable ya van en el código (`src/lib/supabase.js`) y también se pueden poner como variables en Vercel (ver `.env.example`). Nunca pongas la `service_role` key en el frontend.
 

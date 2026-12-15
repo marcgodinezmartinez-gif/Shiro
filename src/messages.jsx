@@ -4,10 +4,12 @@ import clsx from 'clsx';
 import { Avatar, Button } from './ui.jsx';
 import { L, LOCALE } from './i18n.js';
 import { LANG } from './i18n.js';
+import { MoreMenu, useBlocked } from './moderation.jsx';
 import { ago, getConversations, getMessagesWith, getProfileById, markRead, sendMessage } from './lib/supabase.js';
 
 export function Messages({ myId, withId, draft, onDraftUsed, onOpenUser, go, onUnreadChange }) {
   const [convs, setConvs] = useState(null);
+  const blocked = useBlocked();
   const [other, setOther] = useState(null);
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState('');
@@ -53,7 +55,7 @@ export function Messages({ myId, withId, draft, onDraftUsed, onOpenUser, go, onU
         <aside className="inbox-list" aria-label={L('Conversaciones', 'Conversations')}>
           {convs === null && <p className="muted small">{L('Cargando…', 'Loading…')}</p>}
           {convs?.length === 0 && !withId && <div className="empty"><b>{L('Aún no tienes mensajes', 'No messages yet')}</b><p>{L('Escribe a alguien desde su perfil o desde Intercambios.', 'Message someone from their profile or from Trades.')}</p><Button variant="secondary" onClick={() => go('intercambios')}>{L('Ver intercambios', 'See trades')}</Button></div>}
-          {convs?.map((c) => (
+          {convs?.filter((c) => !blocked.has(c.id)).map((c) => (
             <button key={c.id} className={clsx('conv', c.id === withId && 'is-on')} onClick={() => go(`mensajes:${c.id}`)}>
               <Avatar name={name(c)} size={38} />
               <span className="conv-text"><b>{name(c)}</b><span>{c.last.sender === myId ? L('Tú: ', 'You: ') : ''}{c.last.body}</span></span>
@@ -71,6 +73,7 @@ export function Messages({ myId, withId, draft, onDraftUsed, onOpenUser, go, onU
                 <Avatar name={name(other)} size={34} />
                 <b>{other ? <button className="name-link" onClick={() => onOpenUser(other.username)}>{name(other)}</button> : '…'}</b>
                 {other && <span className="muted small">@{other.username}</span>}
+                {other && <MoreMenu type="user" id={withId} userId={withId} userName={name(other)} session onAuth={() => {}} className="chat-more" />}
               </header>
               <div className="chat-body" aria-live="polite">
                 {msgs.length === 0 && <p className="muted small center">{L('Empieza la conversación. Di qué carta te interesa y qué ofreces a cambio.', 'Start the conversation. Say which card you want and what you offer.')}</p>}

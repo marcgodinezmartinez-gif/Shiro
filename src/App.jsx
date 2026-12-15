@@ -18,6 +18,7 @@ import { Explore, SetPage } from './explore.jsx';
 import { CollectionStats } from './stats.jsx';
 import { ValueHero, Holdings, usePortfolioHistory } from './portfolio.jsx';
 import { PublicProfile } from './profile.jsx';
+import { loadBlocks, clearBlocks } from './moderation.jsx';
 import { pageMeta, pathToTab, tabToPath } from './routes.js';
 import { Trades } from './trades.jsx';
 import { Messages } from './messages.jsx';
@@ -393,8 +394,9 @@ export default function App() {
   const loadPosts = () => getPosts().then((rows) => setDbPosts(rows.map(toPost))).catch(() => {});
   const [followingIds, setFollowingIds] = useState([]);
   useEffect(() => {
-    if (!user) { setFollowingIds([]); return; }
+    if (!user) { setFollowingIds([]); clearBlocks(); return; }
     getFollowingIds(user.id).then(setFollowingIds).catch(() => {});
+    loadBlocks();
   }, [user?.id]);
   const [forumFocus, setForumFocus] = useState(null);
   // Avisos y mensajes sin leer (se consultan cada minuto)
@@ -687,7 +689,7 @@ export default function App() {
         {(tab === 'mensajes' || tab.startsWith('mensajes:')) && (session
           ? <Messages myId={user.id} withId={tab.startsWith('mensajes:') ? tab.slice(9) : null} draft={msgDraft} onDraftUsed={() => setMsgDraft('')} onOpenUser={openUser} go={go} onUnreadChange={refreshUnread} />
           : <section className="page"><div className="empty big"><b>{L('Entra para ver tus mensajes', 'Log in to see your messages')}</b><Button onClick={() => openAuth('login')}>{T('Entrar')}</Button></div></section>)}
-        {tab === 'foro' && <Forum me={ME} uid={user?.id} onOpenUser={openUser} focusId={forumFocus} onFocused={() => setForumFocus(null)} />}
+        {tab === 'foro' && <Forum me={ME} uid={user?.id} onOpenUser={openUser} focusId={forumFocus} onFocused={() => setForumFocus(null)} onAuth={() => openAuth('signup')} />}
         {(tab.startsWith('u:') || (tab === 'perfil' && profile)) && (
           <PublicProfile key={tab} username={tab === 'perfil' ? profile.username : tab.slice(2)} myId={user?.id} session={session} hydrate={hydrate}
             followingIds={followingIds} onFollowChange={(id, on) => setFollowingIds((f) => (on ? [...f, id] : f.filter((x) => x !== id)))}

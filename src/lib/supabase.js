@@ -180,7 +180,7 @@ export async function createThread({ category, title, body }) {
 export async function getReplies(threadId) {
   const { data, error } = await supabase
     .from('replies')
-    .select('id, body, created_at, author:profiles(username, display_name)')
+    .select('id, body, created_at, user_id, author:profiles(username, display_name)')
     .eq('thread_id', threadId)
     .order('created_at');
   if (error) throw error;
@@ -397,4 +397,21 @@ export async function getProfileById(id) {
   const { data, error } = await supabase.from('profiles').select('id, username, display_name').eq('id', id).maybeSingle();
   if (error) throw error;
   return data;
+}
+
+// ---------- Moderación ----------
+export async function reportContent({ type, id, userId, reason, details }) {
+  const { error } = await supabase.from('reports').insert({ target_type: type, target_id: String(id), target_user: userId ?? null, reason, details: details || null });
+  if (error && error.code !== '23505') throw error; // ya lo habías reportado: cuenta como hecho
+}
+export async function getBlocks() {
+  const { data, error } = await supabase.from('blocks').select('blocked');
+  if (error) throw error;
+  return data.map((r) => r.blocked);
+}
+export async function setBlock(userId, on) {
+  const { error } = on
+    ? await supabase.from('blocks').insert({ blocked: userId })
+    : await supabase.from('blocks').delete().eq('blocked', userId);
+  if (error && error.code !== '23505') throw error;
 }

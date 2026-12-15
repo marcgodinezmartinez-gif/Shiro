@@ -1066,3 +1066,18 @@ button.viewfinder{border:0;font:inherit;color:inherit}
 .scan-tray-item{position:relative;flex:none;width:54px;padding:0;border:0;background:none;cursor:pointer}
 .scan-tray-item img{width:54px;aspect-ratio:63/88;object-fit:cover;border-radius:5px;display:block}
 .scan-tray-item span{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;background:#fff;color:#0f1014;font-size:14px;line-height:20px;text-align:center;font-weight:700}
+.more-btn{display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--muted);cursor:pointer;flex:none}
+.more-btn:hover,.more-btn[data-popup-open]{background:rgba(255,255,255,.07);color:var(--fg)}
+.more-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.menu-item.danger{color:#ff8a95}
+.choice-dot{width:20px;height:20px;border-radius:50%;border:1px solid var(--line-strong);flex:none}
+.choice.is-on .choice-dot{border:6px solid #fff}
+.report-reasons{margin-top:18px}
+.post-head .more-btn{margin-left:2px}
+.comment{position:relative}
+.comment-more{position:absolute;right:0;top:0;width:28px;height:28px}
+.op{position:relative}
+.op-more{margin-left:auto}
+.answer{position:relative}
+.answer-more{margin-left:auto;align-self:flex-start}
+.chat-more{margin-left:auto}
