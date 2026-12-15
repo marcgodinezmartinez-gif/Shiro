@@ -148,12 +148,27 @@ export function Landing({ onSignup, onLogin, onTryScan, onOpenGuide }) {
 
       <section className="l-how">
         <div className="l-how-item">
+          <div className="l-how-art"><div className="mini-value" aria-hidden="true">
+            <span className="mv-label">{L('Ejemplo: valor de una colección', 'Example: a collection’s value')}</span>
+            <b>{L('712 €', '€712')}</b>
+            <span className="mv-up">▲ {L('+38 € (+5,6 %) · 1 mes', '+€38 (+5.6%) · 1 month')}</span>
+            <svg viewBox="0 0 200 44" preserveAspectRatio="none"><path d="M0 34 C20 32 30 36 50 30 S80 33 100 24 S140 22 160 14 S190 8 200 6" fill="none" stroke="#2FD27F" strokeWidth="2.2" /></svg>
+          </div></div>
+          <h3>{L('Sabes cuánto vale', 'Know what it’s worth')}</h3>
+          <p>{L('Precio de Cardmarket cada día y cómo sube o baja tu colección.', 'Daily Cardmarket prices and how your collection moves.')}</p>
+        </div>
+        <div className="l-how-item">
           <div className="l-how-art scan-art"><img src={img('meowth')} alt="" /><i className="corner tl" /><i className="corner tr" /><i className="corner bl" /><i className="corner br" /></div>
           <h3>{T("Una foto basta")}</h3>
           <p>{T("Leemos el set y el número de la esquina. Sin teclear nada.")}</p>
         </div>
         <div className="l-how-item">
-          <div className="l-how-art"><div className="mini-ladder"><span style={{ width: '10%' }} /><span style={{ width: '30%' }} /><span style={{ width: '100%' }} /></div><div className="mini-ladder-labels"><span>{T("Sin graduar")}</span><span>{T("PSA 9")}</span><span>{T("PSA 10")}</span></div></div>
+          <div className="l-how-art"><div className="mini-grades" aria-hidden="true">
+            <span className="mg-card">{L('Zorua de Hisui AR', 'Hisuian Zorua AR')}</span>
+            {[[T('Sin graduar'), 4.3, 9], [T('PSA 9'), 14, 30], [T('PSA 10'), 47, 100]].map(([k, v, w]) => (
+              <div key={k} className="mg-row"><span>{k}</span><i style={{ width: `${w}%` }} /><b>{v.toLocaleString(LOCALE(), { style: 'currency', currency: 'EUR', minimumFractionDigits: v < 10 ? 2 : 0, maximumFractionDigits: v < 10 ? 2 : 0 })}</b></div>
+            ))}
+          </div></div>
           <h3>{T("Sabes si compensa graduar")}</h3>
           <p>{T("Te enseñamos el precio con cada nota y lo que costaría graduarla.")}</p>
         </div>
