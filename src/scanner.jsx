@@ -314,7 +314,7 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
         return (await Promise.all(sets.map(async (s) => {
           const full = await getSet(s.id, lg).catch(() => null);
           return (full?.cards ?? []).filter((x) => nums.has(parseInt(x.localId, 10)))
-            .map((c) => ({ ...c, lang: lg, setName: full.name, score: similarity(name, c.name) * 0.5 + nums.get(parseInt(c.localId, 10)) * 0.5 }));
+            .map((c) => ({ ...c, lang: lg, setName: full.name, score: similarity(name, c.name) * 0.5 + nums.get(parseInt(c.localId, 10)) * 0.5 + (topTotals.includes(s.official) || topTotals.includes(s.total) ? 0.2 : 0) }));
         }))).flat();
       };
       // Candidatas en todos los idiomas a la vez (la misma numeración existe en sets de varios idiomas):
@@ -324,15 +324,17 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
       // Cartas de la colección de ejemplo (fotos propias, 30th Celebration japonesa)
       localCards.forEach((c) => {
         const [n, t] = (c.num || '').split('/').map((x) => parseInt(x, 10));
-        if (nums.has(n) && want.has(t)) found.push({ ...c, localId: String(n), setName: '30th Celebration', lang: c.lang ?? 'ja', score: similarity(name, c.name) * 0.5 + nums.get(n) * 0.5 });
+        if (nums.has(n) && want.has(t)) found.push({ ...c, local: true, localId: String(n), setName: '30th Celebration', lang: c.lang ?? 'ja', score: similarity(name, c.name) * 0.5 + nums.get(n) * 0.5 + (topTotals.includes(t) ? 0.2 : 0) });
       });
-      found = found.sort((a, b) => b.score - a.score).slice(0, 16);
+      found.sort((a, b) => b.score - a.score);
+      found = [...found.filter((c) => c.local), ...found.filter((c) => !c.local).slice(0, 24)];
       if (found.length > 1) {
         let mine = null; try { mine = dhash(img); } catch {}
         if (mine) {
           found = await Promise.all(found.map(async (c) => {
             try {
-              const ci = await loadImg(c.src ?? c.img);
+              const u = c.src ?? c.img;
+              const ci = await loadImg(c.local ? u : `${u}${u.includes('?') ? '&' : '?'}scan=1`);
               let cc = ci; try { const bx = detectCard(ci); if (bx) cc = cropTo(ci, bx); } catch {} // fotos con margen: recortamos igual que la tuya
               return { ...c, look: Math.max(hashSim(mine, dhash(ci)), hashSim(mine, dhash(cc))) };
             } catch { return c; }

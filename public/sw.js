@@ -62,7 +62,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   // Imágenes de cartas y logos de sets
-  if (url.hostname === 'assets.tcgdex.net') { e.respondWith(staleWhileRevalidate(req, IMAGES, 600)); return; }
+  // (el escáner las pide en modo CORS para comparar dibujos: esas van directas a la red, nunca la copia opaca)
+  if (url.hostname === 'assets.tcgdex.net') { if (req.mode === 'cors') return; e.respondWith(staleWhileRevalidate(req, IMAGES, 600)); return; }
   // Catálogo de cartas: lo último que haya; sin conexión, lo guardado
   if (url.hostname === 'api.tcgdex.net') { e.respondWith(networkFirst(req, DATA)); return; }
   // Tipografía
