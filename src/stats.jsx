@@ -71,7 +71,7 @@ function ValueTrend({ owned }) {
   );
 }
 
-function exportCsv(owned) {
+export function exportCsv(owned) {
   const head = ['nombre', 'set', 'numero', 'idioma', 'variante', 'copias', 'precio_unidad_eur', 'valor_eur', 'id'];
   const lines = [head];
   owned.forEach((c) => Object.entries(c.copies ?? { normal: 1 }).forEach(([v, n]) => {
@@ -85,53 +85,17 @@ function exportCsv(owned) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function CollectionStats({ owned, onOpen }) {
-  const top = useMemo(() => [...owned].sort((a, b) => worth(b) - worth(a)).slice(0, 5), [owned]);
-  const bySet = useMemo(() => {
-    const m = new Map();
-    owned.forEach((c) => { const k = c.set || '30th Celebration'; m.set(k, (m.get(k) ?? 0) + worth(c)); });
-    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
-  }, [owned]);
+export function CollectionStats({ owned }) {
   const byRarity = useMemo(() => {
     const m = new Map();
     owned.forEach((c) => { const k = T(c.rarity || L('Sin rareza', 'No rarity')); m.set(k, (m.get(k) ?? 0) + (c.count ?? 1)); });
     return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   }, [owned]);
-  const copies = owned.reduce((a, c) => a + (c.count ?? 1), 0);
-
+  if (byRarity.length < 2) return null;
   return (
     <section className="stats">
-      <div className="coll-head">
-        <h2>{L('Estadísticas', 'Stats')}</h2>
-        <Button variant="ghost" onClick={() => exportCsv(owned)}>{L('Exportar CSV', 'Export CSV')}</Button>
-      </div>
-      <p className="muted small">{L(`${owned.length} cartas distintas y ${copies} copias en total.`, `${owned.length} unique cards and ${copies} copies in total.`)}</p>
-      <div className="stats-grid">
-        <div className="stats-card wide">
-          <h3>{L('Evolución del valor', 'Value over time')}</h3>
-          <ValueTrend owned={owned} />
-        </div>
-        <div className="stats-card">
-          <h3>{L('Tus cartas más valiosas', 'Your most valuable cards')}</h3>
-          <ol className="top-list">
-            {top.map((c) => (
-              <li key={c.id + c.lang}>
-                <button onClick={() => onOpen(c)}>
-                  <img src={c.src} alt="" loading="lazy" />
-                  <span><b>{T(c.name)}</b><small>{c.set || '30th Celebration'} · {langTag(c.lang ?? 'ja')}{c.count > 1 ? ` · ×${c.count}` : ''}</small></span>
-                  <strong>{eur(worth(c))}</strong>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div className="stats-card">
-          <h3>{L('Valor por set', 'Value by set')}</h3>
-          <Bars rows={bySet} fmt={(v) => eur(Math.round(v))} />
-          <h3 className={clsx('mt')}>{L('Copias por rareza', 'Copies by rarity')}</h3>
-          <Bars rows={byRarity} fmt={(v) => v} />
-        </div>
-      </div>
+      <div className="coll-head"><h2>{L('Copias por rareza', 'Copies by rarity')}</h2></div>
+      <div className="stats-card"><Bars rows={byRarity} fmt={(v) => v} /></div>
     </section>
   );
 }

@@ -16,6 +16,7 @@ import { getCard, langName, langTag, VARIANTS, variantPrice } from './lib/tcgdex
 import { BinderView, NewBinderSheet, Shelf } from './binders.jsx';
 import { Explore, SetPage } from './explore.jsx';
 import { CollectionStats } from './stats.jsx';
+import { ValueHero, Holdings, usePortfolioHistory } from './portfolio.jsx';
 import { PublicProfile } from './profile.jsx';
 import { pageMeta, pathToTab, tabToPath } from './routes.js';
 import { Trades } from './trades.jsx';
@@ -445,6 +446,7 @@ export default function App() {
   };
 
   const total = owned.reduce((a, c) => a + (c.worth ?? c.raw ?? 0), 0);
+  const history = usePortfolioHistory(owned);
   const best = owned.reduce((a, c) => a + (c.p10 ?? c.raw ?? 0), 0);
 
   const openScan = () => { setScanKey((k) => k + 1); setScanOpen(true); };
@@ -625,15 +627,11 @@ export default function App() {
         )}
         {tab === 'carpeta' && !binder && !empty && (
           <>
-            <section className="hero">
+            <section className="hero hero-portfolio">
               <div className="hero-copy">
-                <p className="eyebrow">{T("Tu carpeta vale")}</p>
-                <div className="big-value"><NumberFlow value={Math.round(total * 100) / 100} locales={LOCALE()} format={{ style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 }} /></div>
-                <p className="hero-sub">{L(`${owned.length} cartas en tu carpeta. Si todas sacaran un PSA 10, serían unos ${eur(Math.round(best))}.`, `${owned.length} cards in your binder. If they all got a PSA 10, they'd be worth about ${eur(Math.round(best))}.`)}</p>
-                <div className="hero-actions">
-                  <Button size="lg" onClick={openScan}>{T("Escanear una carta")}</Button>
-                  <Button size="lg" variant="secondary" onClick={() => gridRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' })}>{T("Ver colección")}</Button>
-                </div>
+                <ValueHero owned={owned} total={total} history={history} onScan={openScan}
+                  onSearch={() => go('explorar')} onNewBinder={() => setNewBinder(true)}
+                  onTrades={() => (session ? go('intercambios') : openAuth('signup'))} />
                 <PikaTracker owned={owned} onOpen={setSelected} />
               </div>
               <div className="hero-stage">
@@ -646,7 +644,7 @@ export default function App() {
                 </button>
                 <div className="stage-meta">
                   <div><b>{T(featured.name)}</b><span>{T(featured.rarity)}</span></div>
-                  <div className="stage-price"><span>{T("PSA 10")}</span><b>{eur(featured.p10)}</b></div>
+                  <div className="stage-price"><span>{L('Hoy', 'Today')}</span><b>{eur(featured.worth ?? featured.raw)}</b></div>
                 </div>
                 <div className="thumbs" role="tablist" aria-label={T("Cartas destacadas")}>
                   {featuredList.map((c) => (
@@ -658,6 +656,7 @@ export default function App() {
             <section className="collection" ref={gridRef}>
               <Shelf binderRows={binderRows} owned={owned} onOpenBinder={openBinder} onNew={() => setNewBinder(true)} />
             </section>
+            <Holdings owned={owned} history={history} onOpen={setSelected} />
             <CollectionStats owned={owned} onOpen={setSelected} />
           </>
         )}
