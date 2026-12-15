@@ -50,6 +50,56 @@ function strip(img, y0, y1, x0 = 0, x1 = 1, height = 110, mode = 'auto') {
   return out;
 }
 
+// Busca la carta dentro de una foto con margen (mesa, fondo): bordes rectos con proporción de carta (63×88).
+// Devuelve la caja en proporción de la foto, o null si la carta ya llena la imagen o no se ve clara.
+function detectCard(img) {
+  const W0 = img.naturalWidth ?? img.width, H0 = img.naturalHeight ?? img.height;
+  const w = 240, h = Math.round((H0 / W0) * w);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.filter = 'grayscale(1)'; g.drawImage(img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data;
+  const a = new Float32Array(w * h); for (let i = 0; i < w * h; i++) a[i] = d[i * 4];
+  // gradientes y sumas acumuladas por columna (gx) y por fila (gy) para medias rápidas
+  const gx = new Float32Array(w * h), gy = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (x < w - 1) gx[y * w + x] = Math.abs(a[y * w + x + 1] - a[y * w + x]);
+    if (y < h - 1) gy[y * w + x] = Math.abs(a[(y + 1) * w + x] - a[y * w + x]);
+  }
+  const colCum = new Float32Array((h + 1) * w); // colCum[y*w+x] = suma gx de la columna x hasta la fila y
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) colCum[(y + 1) * w + x] = colCum[y * w + x] + gx[y * w + x];
+  const colMean = (x, y0, y1) => (colCum[y1 * w + x] - colCum[y0 * w + x]) / Math.max(1, y1 - y0);
+  const rowMean = (y, x0, x1) => { let t = 0; for (let x = x0; x < x1; x++) t += gy[y * w + x]; return t / Math.max(1, x1 - x0); };
+  const cm = new Float32Array(w); for (let x = 0; x < w; x++) cm[x] = colMean(x, Math.round(h * 0.2), Math.round(h * 0.8));
+  const tops = (lo, hi) => { const v = Array.from(cm); const out = []; for (let k = 0; k < 6; k++) { let bi = lo; for (let i = lo; i < hi; i++) if (v[i] > v[bi]) bi = i; out.push(bi); for (let j = Math.max(0, bi - 4); j <= bi + 4; j++) v[j] = -1; } return out; };
+  let best = null;
+  for (const L of tops(0, Math.round(w * 0.5))) for (const R of tops(Math.round(w * 0.5), w - 1)) {
+    if (R - L < w * 0.35) continue;
+    const hh = Math.round(((R - L) * 88) / 63);
+    if (hh >= h + 4) continue;
+    const rows = new Float32Array(h); for (let y = 0; y < h - 1; y++) rows[y] = rowMean(y, L, R);
+    const pk = (y) => Math.max(rows[Math.max(0, y - 1)], rows[y], rows[Math.min(h - 2, y + 1)]);
+    for (let T = 0; T < Math.max(1, h - hh); T++) {
+      const B = Math.min(h - 2, T + hh);
+      const side = (x) => Math.max(colMean(Math.max(0, x - 1), T, B), colMean(x, T, B), colMean(Math.min(w - 2, x + 1), T, B));
+      const e = (pk(T) + pk(B) + side(L) * 3 + side(R) * 3) * (1 + (2 * (R - L)) / w);
+      if (!best || e > best.e) best = { e, x0: L / w, x1: R / w, y0: T / h, y1: B / h };
+    }
+  }
+  if (!best) return null;
+  const area = (best.x1 - best.x0) * (best.y1 - best.y0);
+  if (area > 0.85) return null; // la carta ya llena la foto
+  const m = 0.012;
+  return { x0: Math.max(0, best.x0 - m), x1: Math.min(1, best.x1 + m), y0: Math.max(0, best.y0 - m), y1: Math.min(1, best.y1 + m) };
+}
+function cropTo(img, b) {
+  const W = img.naturalWidth ?? img.width, H = img.naturalHeight ?? img.height;
+  const c = document.createElement('canvas');
+  c.width = Math.round(W * (b.x1 - b.x0)); c.height = Math.round(H * (b.y1 - b.y0));
+  c.getContext('2d').drawImage(img, W * b.x0, H * b.y0, c.width, c.height, 0, 0, c.width, c.height);
+  return c;
+}
+
 // Huella de la imagen (dHash 9x8 de la zona de la ilustración) para comparar la foto con las candidatas
 function dhash(src, x0 = 0.08, y0 = 0.1, x1 = 0.92, y1 = 0.52) {
   const w = src.naturalWidth ?? src.width, h = src.naturalHeight ?? src.height;
@@ -99,7 +149,7 @@ function parseNumber(text) {
   return all.find((x) => x.long) ?? all[0] ?? null;
 }
 // Totales que el OCR suele confundir (3↔5↔8, 0↔8, 1↔7): probamos todos
-const CONFUSE = { 0: '08', 1: '17', 3: '358', 5: '356', 6: '568', 7: '17', 8: '0358', 9: '9' };
+const CONFUSE = { 0: '068', 1: '17', 2: '27', 3: '358', 4: '49', 5: '3568', 6: '0568', 7: '127', 8: '03568', 9: '489' };
 function totalVariants(total) {
   const ds = String(total).split('');
   let out = [''];
@@ -190,7 +240,10 @@ export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
     const url = URL.createObjectURL(file);
     setPhoto(url); setStep('reading'); setProgress(5);
     try {
-      const img = await loadImg(url);
+      const photoImg = await loadImg(url);
+      // Si la carta no llena la foto (galería), la recortamos para que las zonas del número coincidan
+      let img = photoImg;
+      try { const box = detectCard(photoImg); if (box) img = cropTo(photoImg, box); } catch {}
       const worker = await getWorker();
       setProgress((v) => Math.max(v, 15));
       // Varias lecturas rápidas de la zona del número (distintos recortes, contrastes y modos) y votación
@@ -212,7 +265,7 @@ export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
       // Cartas antiguas (número abajo a la derecha) o foto con margen: toda la mitad de abajo
       if (![...votes.values()].some((x) => x.long)) {
         await worker.setParameters({ tessedit_pageseg_mode: '11' });
-        for (const mode of ['gray', 'bright', 'dark']) { vote((await worker.recognize(strip(img, 0.55, 1, 0, 1, 1500, mode))).data.text); if (votes.size) break; }
+        for (const mode of ['gray', 'bright', 'dark']) vote((await worker.recognize(strip(photoImg, 0.55, 1, 0, 1, 1500, mode))).data.text);
         for (const mode of ['gray', 'dark']) vote((await worker.recognize(strip(img, 0.92, 0.99, 0.5, 0.98, 90, mode))).data.text);
       }
       const ranked = [...votes.values()].sort((a, b) => b.v - a.v);
@@ -241,13 +294,21 @@ export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
       ranked.slice(0, 4).forEach((x, i) => { if (!nums.has(x.n)) nums.set(x.n, 1 - i * 0.2); });
       // y los números que se parecen al más votado (1↔7, 3↔8…), por si el OCR confundió un dígito
       ranked.slice(0, 2).forEach((x) => totalVariants(x.n).forEach((v) => { if (!nums.has(v)) nums.set(v, 0.3); }));
-      const sets = (await getSets(cl)).filter((s) => want.has(s.official) || want.has(s.total)).slice(0, 20);
-      let found = (await Promise.all(sets.map(async (s) => {
-        const full = await getSet(s.id, cl).catch(() => null);
-        return (full?.cards ?? []).filter((x) => nums.has(parseInt(x.localId, 10)))
-          .map((c) => ({ ...c, setName: full.name, score: similarity(name, c.name) * 0.5 + nums.get(parseInt(c.localId, 10)) * 0.5 }));
-      }))).flat();
-      // Desempate por imagen: compara la ilustración de la foto con la de cada candidata
+      // Busca en el idioma elegido; si no aparece, en japonés y en inglés (la carta puede ser de otro idioma)
+      const findIn = async (lg) => {
+        const sets = (await getSets(lg).catch(() => [])).filter((s) => want.has(s.official) || want.has(s.total)).slice(0, 20);
+        return (await Promise.all(sets.map(async (s) => {
+          const full = await getSet(s.id, lg).catch(() => null);
+          return (full?.cards ?? []).filter((x) => nums.has(parseInt(x.localId, 10)))
+            .map((c) => ({ ...c, lang: lg, setName: full.name, score: similarity(name, c.name) * 0.5 + nums.get(parseInt(c.localId, 10)) * 0.5 }));
+        }))).flat();
+      };
+      const order = [...new Set([/[\u3040-\u30ff\u4e00-\u9fff]/.test(name) ? 'ja' : cl, cl, 'ja', 'en'])];
+      let found = [];
+      for (const lg of order) {
+        found = await findIn(lg);
+        if (found.length) { if (lg !== cl) setCl(lg); break; }
+      }
       found = found.slice(0, 12);
       if (found.length > 1) {
         let mine = null; try { mine = dhash(img); } catch {}
@@ -267,7 +328,7 @@ export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
     }
   };
 
-  const keep = (c) => { setTray((t) => [...t, { id: c.id, lang: cl, name: c.name, src: c.src, setName: c.setName }]); setCands([]); setStep('pick'); };
+  const keep = (c) => { setTray((t) => [...t, { id: c.id, lang: c.lang ?? cl, name: c.name, src: c.src, setName: c.setName }]); setCands([]); setStep('pick'); };
   const saveAll = async () => { setSaving(true); await onAddAll(tray); setSaving(false); setTray([]); };
 
   const Tray = () => tray.length > 0 && (
