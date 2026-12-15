@@ -11,7 +11,7 @@ import { T, L, LOCALE } from './i18n.js';
 import { Avatar, Button, HoloCard, Icon, Logo, Wordmark, Sheet, eur, reduced } from './ui.jsx';
 import { Community, Forum, News, Profile, SEED_POSTS } from './pages.jsx';
 import { setLangGlobal, LANG } from './i18n.js';
-import { supabase, getProfile, updateProfile, getCollection, addCards, setCopies, getPriceHistory, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, getFollowingIds, getWishlist, setWish, setForTrade, getNotifications, markNotificationsRead, unreadMessages, deletePost, exportMyData, deleteMyAccount, signOut, ago } from './lib/supabase.js';
+import { supabase, getProfile, updateProfile, getCollection, addCards, setCopies, getPriceHistory, getBinders, addBinder, removeBinder, getPosts, createPost, setLike, getFollowingIds, getWishlist, setWish, setForTrade, getNotifications, markNotificationsRead, unreadMessages, deletePost, exportMyData, deleteMyAccount, signOut, ago, isPro } from './lib/supabase.js';
 import { getCard, langName, langTag, VARIANTS, variantPrice } from './lib/tcgdex.js';
 import { BinderView, NewBinderSheet, Shelf } from './binders.jsx';
 import { Explore, SetPage } from './explore.jsx';
@@ -303,6 +303,21 @@ export default function App() {
   const go = (t) => { setTab(t); window.scrollTo({ top: 0, behavior: 'auto' }); };
   const openSet = (setId, l) => { setBinder(null); go(`set:${setId}:${l || (LANG === 'en' ? 'en' : 'es')}`); };
   const openPokemon = (p) => { setPokemon(p); go('cartas'); };
+  // Vuelta del pago de Stripe: el webhook tarda unos segundos en marcar Pro
+  useEffect(() => {
+    const q = new URLSearchParams(location.search).get('pago');
+    if (!q || !user) return;
+    window.history.replaceState(null, '', location.pathname);
+    if (q === 'cancelado') { toast(L('Pago cancelado. No se ha cobrado nada.', 'Checkout cancelled. Nothing was charged.')); return; }
+    toast(L('¡Bienvenido a Pro! Activando tu cuenta…', 'Welcome to Pro! Activating your account…'));
+    let n = 0;
+    const tick = async () => {
+      const p = await getProfile(user.id).catch(() => null);
+      if (p) setProfile(p);
+      if (!isPro(p) && ++n < 8) setTimeout(tick, 2500);
+    };
+    tick();
+  }, [user?.id]);
   const ME = { name: profile?.display_name || profile?.username || 'Coleccionista', handle: profile?.username || '', email: user?.email };
 
   // ---------- Sesión ----------
@@ -712,7 +727,7 @@ export default function App() {
             onLang={(l) => go(`set:${sid}:${l}`)} onBack={() => go('explorar')}
             hasBinder={binderRows.some((b) => b.set_id === sid && b.lang === sl)} onAddBinder={createBinder} />;
         })()}
-        {tab === 'pro' && <ProPage />}
+        {tab === 'pro' && <ProPage session={session} profile={profile} onAuth={() => openAuth('signup')} />}
         {tab === 'ajustes' && !session && <section className="page"><div className="empty big"><b>{L('Entra para ver tus ajustes', 'Log in to see your settings')}</b><p>{L('El idioma de la web lo puedes cambiar abajo del todo.', 'You can change the site language at the bottom of the page.')}</p><Button onClick={() => openAuth('login')}>{T('Entrar')}</Button></div></section>}
         {tab === 'ajustes' && session && <Settings key={profile?.username} me={ME} profile={profile} onDownload={downloadData} onDeleteAccount={deleteAccount} go={go} onLogout={logout} lang={lang} setLang={setLang} onSaveProfile={saveProfile} />}
 
@@ -731,7 +746,7 @@ export default function App() {
           wish={wishFor(selected ?? lastSel.current)} onWish={changeWish} onExplore={(q) => { setSelected(null); q.setId ? openSet(q.setId, (selected ?? lastSel.current).lang) : openPokemon(q); }} />
       </Sheet>
       <Sheet open={scanOpen} onOpenChange={setScanOpen}>
-        <Scanner key={scanKey} lang={lang} onClose={() => setScanOpen(false)}
+        <Scanner key={scanKey} lang={lang} pro={isPro(profile)} onClose={() => setScanOpen(false)}
           onPick={(id, l) => { setScanOpen(false); setTimeout(() => openCard(id, l), 250); }}
           onAddAll={addScanned}
           onSearch={(name) => { setScanOpen(false); setPokemon(null); setQuery(name || ''); go('cartas'); }} />

@@ -12,7 +12,7 @@ import clsx from 'clsx';
 import { T, L, LOCALE, LANG } from './i18n.js';
 import { Avatar, Button, EASE, HoloCard, Icon, Logo, Wordmark, Sheet, eur, img } from './ui.jsx';
 import { GUIDES, LEGAL } from './content.js';
-import { signInWithPassword, signUp, resendConfirmation, sendPasswordReset, setNewPassword, usernameAvailable } from './lib/supabase.js';
+import { signInWithPassword, signUp, resendConfirmation, sendPasswordReset, setNewPassword, usernameAvailable, isPro, startCheckout, openBillingPortal } from './lib/supabase.js';
 import { searchCards } from './lib/tcgdex.js';
 import { LangChips } from './binders.jsx';
 import { Welcome } from './welcome.jsx';
@@ -451,14 +451,24 @@ const PRO_FAQ = [
   ['¿Qué pasa con mi colección si dejo Pro?', 'Nada. Tu carpeta, tus fotos y tus notas se quedan. Solo vuelves a 10 escaneos al mes.'],
   ['¿Cómo se paga?', 'Con tarjeta, Apple Pay o Google Pay, a través de Stripe.'],
 ];
-export function ProPage() {
+export function ProPage({ session, profile, onAuth }) {
   const [period, setPeriod] = useState('anual');
+  const [busy, setBusy] = useState(false);
   const price = period === 'anual' ? 2.92 : 3.99;
+  const pro = isPro(profile);
+  const go = async (fn) => {
+    if (!session) { onAuth(); return; }
+    setBusy(true);
+    try { window.location.href = await fn(); }
+    catch (e) { toast(L('No se pudo abrir el pago', 'Could not open checkout'), { description: e.message }); setBusy(false); }
+  };
   return (
     <section className="page pro">
       <div className="pro-head">
         <h1>{T("Shiro Pro")}</h1>
         <p className="lead">{T("Para quien abre sobres cada semana y quiere saber cuándo vender.")}</p>
+        {pro && <p className="pro-active">{L(`Eres Pro hasta el ${new Date(profile.pro_until).toLocaleDateString(LOCALE(), { day: 'numeric', month: 'long', year: 'numeric' })}. Se renueva solo.`, `You're Pro until ${new Date(profile.pro_until).toLocaleDateString(LOCALE(), { day: 'numeric', month: 'long', year: 'numeric' })}. It renews automatically.`)}</p>}
+        {!pro && (
         <Tabs.Root value={period} onValueChange={setPeriod}>
           <Tabs.List className="seg" aria-label={T("Periodo de pago")}>
             <Tabs.Tab value="mensual" className="seg-tab">{T("Mensual")}</Tabs.Tab>
@@ -466,6 +476,7 @@ export function ProPage() {
             <Tabs.Indicator className="seg-indicator" />
           </Tabs.List>
         </Tabs.Root>
+        )}
       </div>
       <div className="plans">
         <div className="plan">
@@ -475,7 +486,7 @@ export function ProPage() {
           <ul className="plan-list">
             {['10 escaneos al mes', 'Carpeta sin límite de cartas', 'Precio actual de cada carta', 'Comunidad, foro y guías'].map((x) => <li key={x}><Icon.check />{T(x)}</li>)}
           </ul>
-          <Button variant="secondary" size="lg" disabled>{T("Tu plan actual")}</Button>
+          <Button variant="secondary" size="lg" disabled>{pro ? L('Plan gratis', 'Free plan') : T("Tu plan actual")}</Button>
         </div>
         <div className="plan plan-pro">
           <div className="plan-glow" aria-hidden="true"><img src={img('zorua')} alt="" /></div>
@@ -485,7 +496,10 @@ export function ProPage() {
           <ul className="plan-list">
             {['Escaneos ilimitados', 'Histórico de precios de cada carta', 'Avisos cuando una carta sube o baja', 'Nota estimada con detalle de centrado y esquinas', 'Sin anuncios'].map((x) => <li key={x}><Icon.check />{T(x)}</li>)}
           </ul>
-          <Button size="lg" onClick={() => toast(T("El pago llegará con la versión real"), { description: T("Se hará con Stripe.") })}>{T("Probar 7 días gratis")}</Button>
+          {pro
+            ? <Button size="lg" disabled={busy} onClick={() => go(openBillingPortal)}>{busy ? L('Abriendo…', 'Opening…') : L('Gestionar suscripción', 'Manage subscription')}</Button>
+            : <Button size="lg" disabled={busy} onClick={() => go(() => startCheckout(period))}>{busy ? L('Abriendo el pago…', 'Opening checkout…') : T("Probar 7 días gratis")}</Button>}
+          {!pro && <p className="footnote center">{L('No se cobra nada hasta que acaben los 7 días. Cancela cuando quieras.', 'Nothing is charged until the 7 days end. Cancel anytime.')}</p>}
         </div>
       </div>
       <h2 style={{ margin: '56px 0 16px' }}>{T("Preguntas sobre Pro")}</h2>

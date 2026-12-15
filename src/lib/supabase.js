@@ -415,3 +415,15 @@ export async function setBlock(userId, on) {
     : await supabase.from('blocks').delete().eq('blocked', userId);
   if (error && error.code !== '23505') throw error;
 }
+
+// ---------- Pro (Stripe, a través de las funciones /api) ----------
+export const isPro = (profile) => !!profile?.pro_until && new Date(profile.pro_until) > new Date();
+async function callApi(path, body) {
+  const { data: { session } } = await supabase.auth.getSession();
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify(body ?? {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.url) throw new Error(j.error || `Error ${r.status}`);
+  return j.url;
+}
+export const startCheckout = (period) => callApi('/api/checkout', { period });
+export const openBillingPortal = () => callApi('/api/portal');

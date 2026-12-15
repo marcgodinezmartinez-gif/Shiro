@@ -64,7 +64,7 @@ function parseNumber(text) {
   return { n: parseInt(n, 10), total: parseInt(total, 10) };
 }
 
-export function Scanner({ lang, onPick, onAddAll, onSearch, onClose }) {
+export function Scanner({ lang, pro, onPick, onAddAll, onSearch, onClose }) {
   const [cl, setCl] = useState(lang === 'en' ? 'en' : 'es');
   const [step, setStep] = useState('pick'); // pick | reading | results | fail | limit
   const [photo, setPhoto] = useState(null);
@@ -79,7 +79,7 @@ export function Scanner({ lang, onPick, onAddAll, onSearch, onClose }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const workerRef = useRef(null);
-  const left = Math.max(0, FREE_SCANS - scansUsed());
+  const left = pro ? Infinity : Math.max(0, FREE_SCANS - scansUsed());
 
   const stopCam = () => { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; };
   const startCam = async () => {
@@ -213,7 +213,7 @@ export function Scanner({ lang, onPick, onAddAll, onSearch, onClose }) {
             <Button size="lg" variant="secondary" onClick={() => galleryRef.current?.click()}>{L('Elegir de la galería', 'Choose from gallery')}</Button>
           </div>
           <Tray />
-          <p className="footnote center">{L(`Te quedan ${left} escaneos gratis este mes.`, `You have ${left} free scans left this month.`)}</p>
+          <p className="footnote center">{pro ? L('Escaneos ilimitados con Pro.', 'Unlimited scans with Pro.') : L(`Te quedan ${left} escaneos gratis este mes.`, `You have ${left} free scans left this month.`)}</p>
         </>
       )}
       {step === 'reading' && (

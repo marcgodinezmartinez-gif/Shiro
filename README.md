@@ -79,3 +79,18 @@ React 18, Vite, Base UI (componentes), Sonner (avisos), Motion (animaciones), Nu
 - Rellena los datos del titular en `src/content.js` (aviso legal y privacidad) y que lo revise un abogado.
 - Conecta Supabase para cuentas, colección y comunidad, y el escáner real.
 - Comprueba que el nombre y el logo no estén registrados (EUIPO y OEPM).
+
+## Cobro de Pro con Stripe
+
+1. Ejecuta `supabase/migrations/0009_pro.sql` en Supabase.
+2. En Stripe → **Productos**, crea «Shiro Pro» con dos precios recurrentes: 3,99 €/mes y 34,99 €/año. Copia los dos `price_…`.
+3. En Stripe → **Desarrolladores → Webhooks**, añade el endpoint `https://TU-DOMINIO/api/stripe-webhook` con los eventos
+   `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`. Copia el `whsec_…`.
+4. En Stripe → **Configuración → Portal de clientes**, actívalo (para que puedan cancelar y cambiar la tarjeta).
+5. En Vercel → **Settings → Environment Variables** añade:
+   - `STRIPE_SECRET_KEY` (sk_live_… o sk_test_… para probar)
+   - `STRIPE_WEBHOOK_SECRET` (whsec_…)
+   - `STRIPE_PRICE_MONTHLY` y `STRIPE_PRICE_YEARLY` (price_…)
+   - `SUPABASE_SECRET_KEY` (la clave secreta de Supabase; solo aquí, nunca en el código)
+   - `SITE_URL` (tu dominio, sin barra final)
+6. Redespliega en Vercel. Prueba primero en modo test con la tarjeta 4242 4242 4242 4242.
