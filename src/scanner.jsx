@@ -57,6 +57,7 @@ export function Scanner({ lang, onPick, onSearch, onClose }) {
   const [read, setRead] = useState({ name: '', num: null });
   const [cands, setCands] = useState([]);
   const fileRef = useRef(null);
+  const galleryRef = useRef(null);
   const left = Math.max(0, FREE_SCANS - scansUsed());
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
 
@@ -110,8 +111,12 @@ export function Scanner({ lang, onPick, onSearch, onClose }) {
           <div className="viewfinder" onClick={() => fileRef.current?.click()}>
             <span className="vf-hint">{L('Toca para hacer la foto', 'Tap to take the photo')}</span>
           </div>
-          <input ref={fileRef} className="sr" type="file" accept="image/*" capture="environment" onChange={(e) => run(e.target.files?.[0])} />
-          <Button size="lg" className="full" onClick={() => fileRef.current?.click()}>{L('Hacer foto o elegir imagen', 'Take or choose a photo')}</Button>
+          <input ref={fileRef} className="sr" type="file" accept="image/*" capture="environment" tabIndex={-1} aria-hidden="true" onChange={(e) => { run(e.target.files?.[0]); e.target.value = ''; }} />
+          <input ref={galleryRef} className="sr" type="file" accept="image/*" tabIndex={-1} aria-hidden="true" onChange={(e) => { run(e.target.files?.[0]); e.target.value = ''; }} />
+          <div className="scan-actions">
+            <Button size="lg" onClick={() => fileRef.current?.click()}>{L('Hacer foto', 'Take photo')}</Button>
+            <Button size="lg" variant="secondary" onClick={() => galleryRef.current?.click()}>{L('Elegir de la galería', 'Choose from gallery')}</Button>
+          </div>
           <p className="footnote center">{L(`Te quedan ${left} escaneos gratis este mes.`, `You have ${left} free scans left this month.`)}</p>
         </>
       )}

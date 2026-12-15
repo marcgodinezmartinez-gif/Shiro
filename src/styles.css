@@ -1042,3 +1042,7 @@ html,body{overflow-x:clip}
 @media (max-width:720px){.empty-hero .hero-stage{order:-1}.empty-fan{height:210px}.empty-fan img{width:118px}.empty-fan img{transform:translateX(calc(var(--i)*64px)) translateY(calc(var(--i)*var(--i)*12px)) rotate(calc(var(--i)*12deg))}}
 .textarea.full{width:100%;box-sizing:border-box;border-radius:14px}
 .events+.sub-h,.sub-h{margin-top:32px}
+
+.scan-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.scan-actions .btn{width:100%}
+@media (max-width:380px){.scan-actions{grid-template-columns:1fr}}
