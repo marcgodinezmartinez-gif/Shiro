@@ -1116,3 +1116,37 @@ button.viewfinder{border:0;font:inherit;color:inherit}
   .header{padding-top:env(safe-area-inset-top)}
   body{overscroll-behavior-y:none}
 }
+
+/* ---------- Navegación tipo app ---------- */
+html{-webkit-tap-highlight-color:transparent}
+button,a,[role=tab],[role=radio]{touch-action:manipulation}
+.screen-in{animation:screen-in 220ms var(--ease-out) both}
+@keyframes screen-in{from{opacity:.4;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.screen-in{animation:none}}
+.bb{position:relative;isolation:isolate}
+.bb-pill{position:absolute;z-index:-1;top:0;left:50%;width:56px;height:30px;margin-left:-28px;border-radius:999px;background:rgba(255,255,255,.1)}
+.bb-ico{display:grid;place-items:center;height:30px}
+.bb:active{transform:scale(.92)}
+.btn{transition:transform 120ms var(--ease-out),background-color 150ms ease,opacity 150ms ease}
+.btn:active:not(:disabled){transform:scale(.97)}
+.tile,.more-item,.conv,.thread-main,.hold-list button,.shelf-tile{transition:transform 120ms var(--ease-out)}
+.tile:active,.more-item:active,.conv:active,.hold-list button:active{transform:scale(.98)}
+/* Cabecera: sin línea arriba del todo; al bajar aparece la línea y el título de la pantalla */
+.header{transition:border-color 200ms ease,background-color 200ms ease}
+.header:not(.is-scrolled){border-bottom-color:transparent;background:rgba(15,16,20,0)}
+.header-title{display:none}
+@media (max-width:760px){
+  .header-in{position:relative}
+  .header-title{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-40%);max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;font-size:16px;letter-spacing:-.01em;opacity:0;transition:opacity 180ms ease,transform 220ms var(--ease-out);pointer-events:none}
+  .header.has-title .header-title{opacity:1;transform:translate(-50%,-50%)}
+  .header .logo{transition:opacity 180ms ease}
+  .header.has-title .logo .wordmark,.header.has-title .logo svg+svg{opacity:0}
+}
+/* Filtros del foro en móvil: barra fija bajo la cabecera, como en una app */
+@media (max-width:820px){
+  .cats{position:sticky!important;top:var(--header-h,64px);z-index:10;margin:0 -16px;padding:8px 16px;background:rgba(15,16,20,.88);backdrop-filter:saturate(180%) blur(16px);-webkit-backdrop-filter:saturate(180%) blur(16px);border-bottom:1px solid var(--line)}
+  .cat{white-space:nowrap;padding:7px 12px}
+}
+:root{--header-h:64px}
+@media (max-width:760px){:root{--header-h:58px}}
+@media (display-mode: standalone) and (max-width:760px){:root{--header-h:calc(58px + env(safe-area-inset-top))}}

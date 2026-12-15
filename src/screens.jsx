@@ -805,7 +805,16 @@ export function BottomBar({ tab, go, onScan }) {
       <nav className="bottombar" aria-label={T("Navegación")}>
         {BAR.map(([k, l, ic]) => k === 'scan'
           ? <button key={k} className="bb-scan" onClick={onScan} aria-label={T("Escanear")}><BarIcon k={ic} /></button>
-          : <button key={k} className={clsx('bb', (tab === k || (k === 'mas' && inMore)) && 'is-on')} onClick={() => k === 'mas' ? setMore(true) : go(k)}><BarIcon k={ic} /><span>{T(l)}</span></button>)}
+          : (() => {
+            const on = tab === k || (k === 'mas' && inMore);
+            return (
+              <button key={k} className={clsx('bb', on && 'is-on')} aria-current={on ? 'page' : undefined} onClick={() => k === 'mas' ? setMore(true) : go(k)}>
+                {on && <motion.span layoutId="bb-pill" className="bb-pill" transition={{ type: 'spring', stiffness: 520, damping: 40 }} aria-hidden="true" />}
+                <motion.span className="bb-ico" animate={on ? { scale: [1, 1.14, 1] } : { scale: 1 }} transition={{ duration: 0.28 }}><BarIcon k={ic} /></motion.span>
+                <span>{T(l)}</span>
+              </button>
+            );
+          })())}
       </nav>
       <Sheet open={more} onOpenChange={setMore}>
         <Drawer.Title className="d-title">{T("Más")}</Drawer.Title>

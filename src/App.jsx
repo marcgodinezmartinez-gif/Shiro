@@ -51,6 +51,18 @@ const _eur = (n) => n == null ? '—' : n.toLocaleString('es-ES', { style: 'curr
 const SECTIONS_IN = [['carpeta', 'Carpeta'], ['explorar', 'Explorar'], ['intercambios', 'Intercambios'], ['comunidad', 'Comunidad'], ['foro', 'Foro'], ['noticias', 'Noticias'], ['guias', 'Guías']];
 const SECTIONS_OUT = [['inicio', 'Inicio'], ['explorar', 'Explorar'], ['noticias', 'Noticias'], ['guias', 'Guías'], ['foro', 'Foro'], ['pro', 'Pro']];
 
+// Pantallas principales: se quedan montadas detrás (como en una app) para cambiar al instante
+// sin recargar datos ni perder filtros. Solo se monta la primera vez que se visita.
+const KEEP = { carpeta: 'carpeta', comunidad: 'comunidad', foro: 'foro', noticias: 'noticias', guias: 'guias', intercambios: 'intercambios', explorar: 'explorar', cartas: 'explorar' };
+function Screen({ on, warm, children }) {
+  const [seen, setSeen] = useState(on);
+  useEffect(() => { if (warm) setSeen(true); }, [warm]);
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => { if (on) { setSeen(true); setFresh(true); const t = setTimeout(() => setFresh(false), 260); return () => clearTimeout(t); } }, [on]);
+  if (!seen) return null;
+  return <div className={clsx('screen', fresh && 'screen-in')} hidden={!on}>{children}</div>;
+}
+
 function Nav({ value, onChange, sections }) {
   const SECTIONS = sections;
   return (
@@ -253,6 +265,8 @@ export default function App() {
   const [pokemon, setPokemon] = useState(null);
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
+  // Al cambiar de pantalla: las principales vuelven a donde estabas; el resto empieza arriba
+  React.useLayoutEffect(() => { const k = KEEP[tab]; window.scrollTo(0, k ? scrollPos.current?.[k] ?? 0 : 0); }, [tab]);
   const session = !!user;
   const [signup, setSignup] = useState(false);
   const [authMode, setAuthMode] = useState('signup');
@@ -301,7 +315,32 @@ export default function App() {
     const c = await resolve(id, l ?? (id.includes('-') ? LANG : 'ja'));
     if (c) setSelected(c); else toast(L('No se pudo abrir la carta', 'Could not open the card'));
   };
-  const go = (t) => { setTab(t); window.scrollTo({ top: 0, behavior: 'auto' }); };
+  // Cabecera tipo app: al bajar, el título grande de la pantalla pasa a la barra de arriba
+  const [bar, setBar] = useState({ scrolled: false, title: '' });
+  useEffect(() => {
+    let raf = 0;
+    const check = () => {
+      raf = 0;
+      const scr = document.querySelector('.main > .screen:not([hidden])');
+      const h = scr?.querySelector('h1, .vhero-label');
+      const gone = h ? h.getBoundingClientRect().bottom < 60 : false;
+      const title = gone ? (h.classList.contains('vhero-label') ? (h.closest('.vhero')?.dataset.title || '') : h.textContent) : '';
+      setBar((b) => (b.scrolled === window.scrollY > 4 && b.title === title ? b : { scrolled: window.scrollY > 4, title }));
+    };
+    const on = () => { if (!raf) raf = requestAnimationFrame(check); };
+    window.addEventListener('scroll', on, { passive: true });
+    const t = setTimeout(check, 50);
+    return () => { window.removeEventListener('scroll', on); clearTimeout(t); cancelAnimationFrame(raf); };
+  }, [tab, binder]);
+  const scrollPos = useRef({});
+  // Tras cargar, se preparan en segundo plano las pantallas principales para que abrirlas sea instantáneo
+  const [warm, setWarm] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setWarm(true), 1500); return () => clearTimeout(t); }, []);
+  const go = (t) => {
+    if (t === tab) { window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' }); return; } // tocar la pestaña activa: arriba del todo
+    scrollPos.current[KEEP[tab] ?? tab] = window.scrollY;
+    setTab(t);
+  };
   const openSet = (setId, l) => { setBinder(null); go(`set:${setId}:${l || (LANG === 'en' ? 'en' : 'es')}`); };
   const openPokemon = (p) => { setPokemon(p); go('cartas'); };
   // Acceso directo «Escanear» del icono de la app
@@ -614,9 +653,10 @@ export default function App() {
         </AnimatePresence>
       </div>
 
-      <header className="header">
+      <header className={clsx('header', bar.scrolled && 'is-scrolled', bar.title && 'has-title')}>
         <div className="header-in">
           <button className="logo" aria-label="Shiro" onClick={() => go(session ? 'carpeta' : 'inicio')}><Logo size={30} /><Wordmark height={19} /></button>
+          <span className="header-title" aria-hidden="true">{bar.title}</span>
           <Nav value={tab === 'cartas' || tab.startsWith('set:') ? 'explorar' : tab} onChange={go} sections={session ? SECTIONS_IN : SECTIONS_OUT} />
           <span className="spacer" />
           <label className="search">
@@ -640,9 +680,8 @@ export default function App() {
       </header>
 
       <main className="main">
-       <AnimatePresence mode="wait" initial={false}>
-       <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
-        {tab === 'carpeta' && !binder && empty && (
+        <Screen on={tab === 'carpeta'}>
+        {!binder && empty && (
           <section className="hero empty-hero">
             <div className="hero-copy">
               {session && <p className="eyebrow">{L(`Hola, ${ME.name}`, `Hi, ${ME.name}`)}</p>}
@@ -658,16 +697,16 @@ export default function App() {
             <div className="hero-stage"><div className="empty-fan" aria-hidden="true">{['pika033', 'zorua', 'pikaex'].map((id, i) => <img key={id} src={`/img/${id}.jpg`} alt="" style={{ '--i': i - 1 }} />)}</div></div>
           </section>
         )}
-        {tab === 'carpeta' && !binder && empty && binderRows.length > 0 && (
+        {!binder && empty && binderRows.length > 0 && (
           <section className="collection"><Shelf binderRows={binderRows} owned={owned} onOpenBinder={openBinder} onNew={() => setNewBinder(true)} /></section>
         )}
-        {tab === 'carpeta' && binder && (
+        {binder && (
           <BinderView key={binder.setId} setId={binder.setId} lang={binder.lang} owned={owned} query={query} fresh={fresh}
             onBack={() => setBinder(null)} onLang={(l) => setBinder((b) => ({ ...b, lang: l }))}
             onOpenOwned={setSelected} onOpenMissing={(id) => openCard(id, binder.lang)} onRemoveBinder={dropBinder} />
         )}
-        {tab === 'carpeta' && !binder && <InstallBanner />}
-        {tab === 'carpeta' && !binder && !empty && (
+        {!binder && <InstallBanner />}
+        {!binder && !empty && (
           <>
             <section className="hero hero-portfolio">
               <div className="hero-copy">
@@ -702,16 +741,36 @@ export default function App() {
             <CollectionStats owned={owned} onOpen={setSelected} />
           </>
         )}
-
-        {tab === 'comunidad' && <Community me={ME} posts={posts} onPublish={publish} attachCard={featuredList[0]} onOpenCard={openCard} onOpenUser={openUser} followingIds={followingIds} people={people} />}
-        {tab === 'noticias' && <News />}
-        {tab === 'intercambios' && (session
+        </Screen>
+        <Screen on={tab === 'comunidad'} warm={warm}>
+        {<Community me={ME} posts={posts} onPublish={publish} attachCard={featuredList[0]} onOpenCard={openCard} onOpenUser={openUser} followingIds={followingIds} people={people} />}
+        </Screen>
+        <Screen on={tab === 'noticias'} warm={warm}>
+        {<News />}
+        </Screen>
+        <Screen on={tab === 'intercambios'}>
+        {(session
           ? <Trades owned={owned} wishlist={wishlist} onOpen={setSelected} onMessage={messageUser} onOpenUser={openUser} go={go} />
           : <section className="page"><div className="empty big"><b>{L('Entra para ver tus intercambios', 'Log in to see your trades')}</b><p>{L('Con una cuenta puedes guardar tu lista de deseos, marcar repetidas y encontrar con quién cambiar.', 'With an account you can keep a wishlist, mark duplicates and find people to trade with.')}</p><Button onClick={() => openAuth('signup')}>{T('Crear cuenta')}</Button></div></section>)}
+        </Screen>
+        <Screen on={tab === 'foro'} warm={warm}>
+        {<Forum me={ME} uid={user?.id} onOpenUser={openUser} focusId={forumFocus} onFocused={() => setForumFocus(null)} onAuth={() => openAuth('signup')} />}
+        </Screen>
+        <Screen on={tab === 'guias'}>
+        {<GuidesList onOpen={(id) => go('guia:' + id)} />}
+        </Screen>
+        <Screen on={tab === 'explorar' || tab === 'cartas'} warm={warm}>
+        {(
+          <Explore mode={tab === 'explorar' ? 'sets' : 'cartas'} setMode={(m) => go(m === 'sets' ? 'explorar' : 'cartas')} lang={lang} owned={owned}
+            query={query} setQuery={setQuery} pokemon={pokemon} onClearPokemon={() => setPokemon(null)} onOpenCard={openCard} onOpenSet={openSet} />
+        )}
+        </Screen>
+        {!KEEP[tab] && (
+        <div key={tab} className="screen screen-in">
+
         {(tab === 'mensajes' || tab.startsWith('mensajes:')) && (session
           ? <Messages myId={user.id} withId={tab.startsWith('mensajes:') ? tab.slice(9) : null} draft={msgDraft} onDraftUsed={() => setMsgDraft('')} onOpenUser={openUser} go={go} onUnreadChange={refreshUnread} />
           : <section className="page"><div className="empty big"><b>{L('Entra para ver tus mensajes', 'Log in to see your messages')}</b><Button onClick={() => openAuth('login')}>{T('Entrar')}</Button></div></section>)}
-        {tab === 'foro' && <Forum me={ME} uid={user?.id} onOpenUser={openUser} focusId={forumFocus} onFocused={() => setForumFocus(null)} onAuth={() => openAuth('signup')} />}
         {(tab.startsWith('u:') || (tab === 'perfil' && profile)) && (
           <PublicProfile key={tab} username={tab === 'perfil' ? profile.username : tab.slice(2)} myId={user?.id} session={session} hydrate={hydrate}
             followingIds={followingIds} onFollowChange={(id, on) => setFollowingIds((f) => (on ? [...f, id] : f.filter((x) => x !== id)))}
@@ -720,14 +779,9 @@ export default function App() {
             onMessage={(id) => (session ? go(`mensajes:${id}`) : openAuth('signup'))} />
         )}
         {tab === 'inicio' && <Landing onSignup={() => openAuth('signup')} onLogin={() => openAuth('login')} onTryScan={openScan} onOpenGuide={(id) => go('guia:' + id)} />}
-        {tab === 'guias' && <GuidesList onOpen={(id) => go('guia:' + id)} />}
         {tab.startsWith('guia:') && <GuidePage id={tab.slice(5)} go={go} onOpenGuide={(id) => go('guia:' + id)} />}
         {tab.startsWith('legal:') && <LegalPage doc={tab.slice(6)} />}
         {tab === 'tiendas' && <Shops />}
-        {(tab === 'explorar' || tab === 'cartas') && (
-          <Explore mode={tab === 'explorar' ? 'sets' : 'cartas'} setMode={(m) => go(m === 'sets' ? 'explorar' : 'cartas')} lang={lang} owned={owned}
-            query={query} setQuery={setQuery} pokemon={pokemon} onClearPokemon={() => setPokemon(null)} onOpenCard={openCard} onOpenSet={openSet} />
-        )}
         {tab.startsWith('set:') && (() => {
           const [, sid, sl] = tab.split(':');
           return <SetPage key={tab} setId={sid} lang={sl || 'en'} owned={owned} session={session} onOpenCard={openCard}
@@ -738,8 +792,8 @@ export default function App() {
         {tab === 'ajustes' && !session && <section className="page"><div className="empty big"><b>{L('Entra para ver tus ajustes', 'Log in to see your settings')}</b><p>{L('El idioma de la web lo puedes cambiar abajo del todo.', 'You can change the site language at the bottom of the page.')}</p><Button onClick={() => openAuth('login')}>{T('Entrar')}</Button></div></section>}
         {tab === 'ajustes' && session && <Settings key={profile?.username} me={ME} profile={profile} onDownload={downloadData} onDeleteAccount={deleteAccount} go={go} onLogout={logout} lang={lang} setLang={setLang} onSaveProfile={saveProfile} />}
 
-       </motion.div>
-       </AnimatePresence>
+        </div>
+        )}
       </main>
       <Footer go={go} onCookies={() => setCookies(true)} lang={lang} setLang={setLang} />
       {session && <BottomBar tab={tab} go={go} onScan={openScan} />}

@@ -91,7 +91,7 @@ export function ValueHero({ owned, total, history, onScan, onSearch, onBinders, 
   const copies = owned.reduce((a, c) => a + (c.count ?? 1), 0);
 
   return (
-    <div className="vhero">
+    <div className="vhero" data-title={hidden ? '' : eur(Math.round(total * 100) / 100)}>
       <div className="vhero-label">
         <span>{L('Valor de tu colección', 'Collection value')}</span>
         <button className="icon-btn" onClick={toggle} aria-pressed={hidden} aria-label={hidden ? L('Mostrar el valor', 'Show value') : L('Ocultar el valor', 'Hide value')}>{hidden ? Icon.eyeOff : Icon.eye}</button>
