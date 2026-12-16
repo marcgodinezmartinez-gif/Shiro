@@ -45,28 +45,33 @@ export function PacksPage({ lang, session, onAuth, digital, onAdd, onOpenCard })
   const choose = async (s) => {
     setLoading(0);
     try {
-      const [set, rar] = await Promise.all([getSet(s.id, cl), getSetRarities(s.id, cl, (p) => setLoading(p))]);
+      const [own, rar] = await Promise.all([getSet(s.id, cl).catch(() => null), getSetRarities(s.id, cl, (p) => setLoading(p))]);
+      // si TCGdex aún no tiene el set completo en este idioma, se usa el inglés (mismas cartas e ilustraciones)
+      let set = own, useLang = cl;
+      if ((set?.cards?.length ?? 0) < 10 && cl !== 'en' && cl !== 'ja') { set = await getSet(s.id, 'en').catch(() => null); useLang = 'en'; }
       // imagen y rareza: la del set y, si falta, la de la ficha de cada carta en TCGdex
       const cards = (set?.cards ?? []).filter((c) => c?.id).map((c) => {
         const info = rar.get(c.id) || {};
         return { ...c, name: c.name || info.name || c.localId, src: c.src || img(info.image, 'low'), rarity: info.rarity ?? null };
       }).filter((c) => c.src);
       if (cards.length < 10) throw new Error('empty');
-      setChosen({ set, cards });
+      if (useLang !== cl) toast(L('Este set aún no está completo en tu idioma: se abre en inglés', 'This set isn’t complete in your language yet: opening it in English'));
+      setChosen({ set, cards, lang: useLang });
       setStage('closed'); setPack(null);
       window.scrollTo({ top: 0, behavior: 'auto' });
-    } catch { toast(L('No se pudo preparar este set', 'Could not load this set')); }
+    } catch { toast(L('TCGdex aún no tiene las cartas de este set con imagen', 'TCGdex doesn’t have this set’s cards with images yet')); }
     setLoading(null);
   };
 
   const owned = useMemo(() => new Set(digital.map((d) => `${d.card_id}|${d.lang}`)), [digital]);
   const open = () => {
-    const p = openPack(chosen.set, chosen.cards, cl).filter((c) => c?.id).map((c) => ({ ...c, isNew: !owned.has(`${c.id}|${cl}`) }));
+    const pl = chosen.lang ?? cl;
+    const p = openPack(chosen.set, chosen.cards, pl).filter((c) => c?.id).map((c) => ({ ...c, isNew: !owned.has(`${c.id}|${pl}`) }));
     setPack(p); setIdx(0); setPrices({});
     setStage(reduced ? 'reveal' : 'tearing');
     if (!reduced) setTimeout(() => setStage('reveal'), 650);
     p.forEach((c) => { const i = new Image(); i.src = sized(c.src, 'high'); });
-    onAdd(p, chosen.set.id, cl); // se guarda ya, aunque cierres antes de verlas todas
+    onAdd(p, chosen.set.id, pl); // se guarda ya, aunque cierres antes de verlas todas
     getLatestPrices([...new Set(p.map((c) => c.id))]).then((rows) => setPrices(Object.fromEntries(rows.map((r) => [r.card_id, r])))).catch(() => {});
   };
   const next = () => (idx < pack.length - 1 ? setIdx(idx + 1) : setStage('summary'));
@@ -147,7 +152,7 @@ export function PacksPage({ lang, session, onAuth, digital, onAdd, onOpenCard })
                 <span className="pk-top" aria-hidden="true" />
                 <span className="pk-body">
                   {chosen.set.logo ? <img src={chosen.set.logo} alt="" onError={logoFallback} /> : <b>{chosen.set.name}</b>}
-                  <small>{eraOf(chosen.set, cl) === 'jp' ? L('5 cartas', '5 cards') : L('10 cartas', '10 cards')}</small>
+                  <small>{['jp', 'cel30'].includes(eraOf(chosen.set, chosen.lang ?? cl)) ? L('5 cartas', '5 cards') : L('10 cartas', '10 cards')}</small>
                 </span>
               </button>
               <p className="pk-hint">{L('Toca el sobre para abrirlo', 'Tap the pack to open it')}</p>
@@ -168,7 +173,7 @@ export function PacksPage({ lang, session, onAuth, digital, onAdd, onOpenCard })
                 </AnimatePresence>
               </button>
               <p className={clsx('pk-tag', isHit(pack[idx].tier) && 'is-hit')}>
-                {pack[idx].reverse ? L('Holo inversa', 'Reverse holo') : TIER_LABEL(L)[pack[idx].tier]}{pack[idx].isNew ? ` · ${L('Nueva', 'New')}` : ''}
+                {pack[idx].pika ? 'Pikachu' : pack[idx].reverse ? L('Holo inversa', 'Reverse holo') : TIER_LABEL(L)[pack[idx].tier]}{pack[idx].isNew ? ` · ${L('Nueva', 'New')}` : ''}
               </p>
               <div className="pk-actions">
                 <Button variant="ghost" onClick={() => setStage('summary')}>{L('Ver todas', 'Show all')}</Button>
@@ -185,10 +190,10 @@ export function PacksPage({ lang, session, onAuth, digital, onAdd, onOpenCard })
               </div>
               <div className="pk-sum-grid">
                 {pack.map((c, i) => (
-                  <button key={i} className={clsx('pk-mini', isHit(c.tier) && 'is-hit')} style={{ '--glow': GLOW[c.tier] ?? 'transparent' }} onClick={() => onOpenCard(c.id, cl)}>
+                  <button key={i} className={clsx('pk-mini', isHit(c.tier) && 'is-hit')} style={{ '--glow': GLOW[c.tier] ?? 'transparent' }} onClick={() => onOpenCard(c.id, chosen.lang ?? cl)}>
                     <CardImg c={c} q="low" />
                     {c.isNew && <em>{L('Nueva', 'New')}</em>}
-                    <small>{c.reverse ? L('Inversa', 'Reverse') : TIER_LABEL(L)[c.tier]}{priceOf(c) ? ` · ${eur(priceOf(c))}` : ''}</small>
+                    <small>{c.pika ? 'Pikachu' : c.reverse ? L('Inversa', 'Reverse') : TIER_LABEL(L)[c.tier]}{priceOf(c) ? ` · ${eur(priceOf(c))}` : ''}</small>
                   </button>
                 ))}
               </div>
