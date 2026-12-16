@@ -140,13 +140,14 @@ function allNumbers(text) {
       if (m) out.push({ n: parseInt(m[1], 10), total: parseInt(m[2], 10), long: true, weak: true });
     }
   }
-  return out.filter((x) => x.n > 0 && x.total >= 20 && x.n <= x.total + 150);
+  // sets pequeños (McDonald's, promos de 15 cartas…): solo números dentro del total
+  return out.filter((x) => x.n > 0 && (x.total >= 20 ? x.n <= x.total + 150 : x.total >= 5 && x.n <= x.total));
 }
 function parseNumber(text) {
   const t = text.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/\s+/g, ' ');
   const all = [...t.matchAll(/(\d{1,3})\s*\/\s*(\d{2,3})/g)]
     .map(([, n, total]) => ({ n: parseInt(n, 10), total: parseInt(total, 10), long: n.length === 3 && total.length === 3 }))
-    .filter((x) => x.n > 0 && x.total >= 20 && x.n <= x.total + 150);
+    .filter((x) => x.n > 0 && (x.total >= 20 ? x.n <= x.total + 150 : x.total >= 5 && x.n <= x.total));
   // el número de la carta va primero; preferimos el formato 001/165 a subnumeraciones como 17/30
   return all.find((x) => x.long) ?? all[0] ?? null;
 }
