@@ -432,3 +432,18 @@ async function callApi(path, body) {
 }
 export const startCheckout = (period) => callApi('/api/checkout', { period });
 export const openBillingPortal = () => callApi('/api/portal');
+
+// ---------- Colección digital (sobres virtuales) ----------
+export async function getDigital() {
+  const out = [];
+  for (let off = 0; ; off += 1000) {
+    const { data, error } = await supabase.from('digital_cards').select('card_id, lang, set_id, qty, tier').range(off, off + 999);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
+export async function addDigital(items) {
+  const { error } = await supabase.rpc('add_digital', { items });
+  if (error) throw error;
+}

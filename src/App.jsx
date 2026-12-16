@@ -19,6 +19,8 @@ import { CollectionStats } from './stats.jsx';
 import { ValueHero, Holdings, usePortfolioHistory } from './portfolio.jsx';
 import { PublicProfile } from './profile.jsx';
 import { loadBlocks, clearBlocks } from './moderation.jsx';
+import { PacksPage } from './packs.jsx';
+import { getDigital, addDigital } from './lib/supabase.js';
 import { InstallBanner } from './pwa.jsx';
 import { pageMeta, pathToTab, tabToPath } from './routes.js';
 import { Trades } from './trades.jsx';
@@ -48,12 +50,12 @@ const withCopies = (c, copies, trade = c.trade ?? {}) => {
   return { ...c, copies, count, worth, trade: t, forTrade: Object.keys(t).length > 0 };
 };
 const _eur = (n) => n == null ? '—' : n.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: n < 10 ? 2 : 0, maximumFractionDigits: n < 10 ? 2 : 0 });
-const SECTIONS_IN = [['carpeta', 'Carpeta'], ['explorar', 'Explorar'], ['intercambios', 'Intercambios'], ['comunidad', 'Comunidad'], ['foro', 'Foro'], ['noticias', 'Noticias'], ['guias', 'Guías']];
-const SECTIONS_OUT = [['inicio', 'Inicio'], ['explorar', 'Explorar'], ['noticias', 'Noticias'], ['guias', 'Guías'], ['foro', 'Foro'], ['pro', 'Pro']];
+const SECTIONS_IN = [['carpeta', 'Carpeta'], ['explorar', 'Explorar'], ['sobres', 'Sobres'], ['intercambios', 'Intercambios'], ['comunidad', 'Comunidad'], ['foro', 'Foro'], ['noticias', 'Noticias'], ['guias', 'Guías']];
+const SECTIONS_OUT = [['inicio', 'Inicio'], ['explorar', 'Explorar'], ['sobres', 'Sobres'], ['noticias', 'Noticias'], ['guias', 'Guías'], ['foro', 'Foro'], ['pro', 'Pro']];
 
 // Pantallas principales: se quedan montadas detrás (como en una app) para cambiar al instante
 // sin recargar datos ni perder filtros. Solo se monta la primera vez que se visita.
-const KEEP = { carpeta: 'carpeta', comunidad: 'comunidad', foro: 'foro', noticias: 'noticias', guias: 'guias', intercambios: 'intercambios', explorar: 'explorar', cartas: 'explorar' };
+const KEEP = { carpeta: 'carpeta', comunidad: 'comunidad', foro: 'foro', noticias: 'noticias', guias: 'guias', intercambios: 'intercambios', explorar: 'explorar', cartas: 'explorar', sobres: 'sobres' };
 function Screen({ on, warm, children }) {
   const [seen, setSeen] = useState(on);
   useEffect(() => { if (warm) setSeen(true); }, [warm]);
@@ -295,6 +297,8 @@ export default function App() {
     canon.href = location.origin + tabToPath(tab);
   }, [tab, lang]);
   const [owned, setOwned] = useState([]);
+  // Colección digital (sobres virtuales): en Supabase con sesión, en este navegador sin ella
+  const [digital, setDigital] = useState(() => { try { return JSON.parse(localStorage.getItem('shiro:digital') || '[]'); } catch { return []; } });
   const [fresh, setFresh] = useState(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
@@ -321,6 +325,22 @@ export default function App() {
   const resolve = async (id, l = LANG) => ownedRef.current.find((c) => c.id === id && c.lang === l)
     ?? local(id) ?? ownedRef.current.find((c) => c.id === id)
     ?? (await getCard(id, l).then((c) => c && { ...c, lang: l }).catch(() => null));
+  const addPack = (cards, setId, l) => {
+    const merged = new Map(digital.map((d) => [`${d.card_id}|${d.lang}`, { ...d }]));
+    const add = new Map();
+    cards.forEach((c) => {
+      const k = `${c.id}|${l}`;
+      const a = add.get(k) ?? { card_id: c.id, lang: l, set_id: setId, qty: 0, tier: c.tier };
+      a.qty++; add.set(k, a);
+      const m = merged.get(k) ?? { card_id: c.id, lang: l, set_id: setId, qty: 0, tier: c.tier };
+      m.qty++; merged.set(k, m);
+    });
+    const next = [...merged.values()];
+    setDigital(next);
+    if (user) addDigital([...add.values()]).catch(() => toast(L('No se pudo guardar el sobre en tu cuenta', 'Could not save the pack to your account')));
+    else try { localStorage.setItem('shiro:digital', JSON.stringify(next)); } catch {}
+  };
+
   const openCard = async (id, l) => {
     const c = await resolve(id, l ?? (id.includes('-') ? LANG : 'ja'));
     if (c) setSelected(c); else toast(L('No se pudo abrir la carta', 'Could not open the card'));
@@ -412,7 +432,15 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!user) { setProfile(null); setOwned([]); setBinderRows([]); setBinder(null); return; }
+    if (!user) { setProfile(null); setOwned([]); setBinderRows([]); setBinder(null); try { setDigital(JSON.parse(localStorage.getItem('shiro:digital') || '[]')); } catch { setDigital([]); } return; }
+    getDigital().then(async (rows) => {
+      // lo abierto sin cuenta se sube al entrar
+      let local = []; try { local = JSON.parse(localStorage.getItem('shiro:digital') || '[]'); } catch {}
+      if (local.length) {
+        try { await addDigital(local.map((d) => ({ card_id: d.card_id, lang: d.lang, set_id: d.set_id, qty: d.qty, tier: d.tier }))); localStorage.removeItem('shiro:digital'); rows = await getDigital(); } catch {}
+      }
+      setDigital(rows);
+    }).catch(() => {});
     getProfile(user.id).then((p) => {
       setProfile(p);
       if (p && !p.onboarded) { setOnbStep(1); setSignup(true); }
@@ -769,6 +797,9 @@ export default function App() {
         </Screen>
         <Screen on={tab === 'foro'} warm={warm}>
         {<Forum me={ME} uid={user?.id} onOpenUser={openUser} focusId={forumFocus} onFocused={() => setForumFocus(null)} onAuth={() => openAuth('signup')} />}
+        </Screen>
+        <Screen on={tab === 'sobres'}>
+        {<PacksPage lang={lang} session={session} onAuth={() => openAuth('signup')} digital={digital} onAdd={addPack} onOpenCard={openCard} />}
         </Screen>
         <Screen on={tab === 'guias'}>
         {<GuidesList onOpen={(id) => go('guia:' + id)} />}

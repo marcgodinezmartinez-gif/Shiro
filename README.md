@@ -105,3 +105,9 @@ React 18, Vite, Base UI (componentes), Sonner (avisos), Motion (animaciones), Nu
 
 El modelo (`public/model`, MobileNetV2 de nsfwjs, MIT) y la matriz de proyección (`src/lib/embed.js`) deben ser
 los mismos en la web y en el índice: si se cambia cualquiera de los dos, hay que vaciar `card_vectors` y regenerarlo.
+
+## Sobres (simulador)
+
+1. Ejecuta `supabase/migrations/0011_sobres.sql` en Supabase (crea `digital_cards` y la función `add_digital`).
+2. Sin cuenta, la colección digital se guarda en el navegador; al entrar se sube a la cuenta.
+3. Las probabilidades están en `src/lib/packs.js` (`RATES`) por época: Escarlata y Púrpura / Megaevolución, Espada y Escudo, anteriores y japonés.

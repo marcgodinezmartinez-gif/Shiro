@@ -800,7 +800,7 @@ const BarIcon = ({ k }) => (k === 'card' ? <Logo size={24} small /> : {
 
 export function BottomBar({ tab, go, onScan }) {
   const [more, setMore] = useState(false);
-  const inMore = ['noticias', 'guias', 'tiendas', 'cartas', 'explorar', 'intercambios', 'mensajes', 'pro', 'ajustes', 'perfil'].includes(tab) || tab.startsWith('guia:') || tab.startsWith('mensajes') || tab.startsWith('u:');
+  const inMore = ['sobres', 'noticias', 'guias', 'tiendas', 'cartas', 'explorar', 'intercambios', 'mensajes', 'pro', 'ajustes', 'perfil'].includes(tab) || tab.startsWith('guia:') || tab.startsWith('mensajes') || tab.startsWith('u:');
   return (
     <>
       <nav className="bottombar" aria-label={T("Navegación")}>
@@ -820,7 +820,7 @@ export function BottomBar({ tab, go, onScan }) {
       <Sheet open={more} onOpenChange={setMore}>
         <Drawer.Title className="d-title">{T("Más")}</Drawer.Title>
         <div className="more-grid">
-          {[['perfil', 'Mi perfil'], ['intercambios', L('Intercambios', 'Trades')], ['mensajes', L('Mensajes', 'Messages')], ['noticias', 'Noticias'], ['guias', 'Guías'], ['explorar', 'Explorar'], ['tiendas', 'Tiendas'], ['pro', 'Pro'], ['ajustes', 'Ajustes']].map(([k, l]) => (
+          {[['perfil', 'Mi perfil'], ['sobres', L('Sobres', 'Packs')], ['intercambios', L('Intercambios', 'Trades')], ['mensajes', L('Mensajes', 'Messages')], ['noticias', 'Noticias'], ['guias', 'Guías'], ['explorar', 'Explorar'], ['tiendas', 'Tiendas'], ['pro', 'Pro'], ['ajustes', 'Ajustes']].map(([k, l]) => (
             <button key={k} className="more-item" onClick={() => { setMore(false); go(k); }}>{T(l)}<span aria-hidden="true">›</span></button>
           ))}
         </div>

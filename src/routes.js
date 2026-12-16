@@ -37,6 +37,7 @@ export function pageMeta(tab, L) {
     cartas: [L('Buscador de cartas Pokémon', 'Pokémon card search'), L('Busca cualquier carta por nombre, tipo, rareza o ilustrador y mira su precio.', 'Find any card by name, type, rarity or illustrator and check its price.')],
     comunidad: [L('Comunidad', 'Community'), L('Aperturas, dudas y cambios entre coleccionistas de cartas Pokémon.', 'Pulls, questions and trades between Pokémon card collectors.')],
     foro: [L('Foro', 'Forum'), L('Preguntas y respuestas sobre compras, graduación, cartas japonesas y falsificaciones.', 'Questions and answers on buying, grading, Japanese cards and fakes.')],
+    sobres: [L('Simulador de sobres Pokémon TCG', 'Pokémon TCG pack simulator'), L('Abre sobres virtuales de cualquier set con probabilidades parecidas a las reales y guarda lo que salga.', 'Open virtual packs from any set with near-real odds and keep what you pull.')],
     guias: [L('Guías para coleccionistas', 'Collector guides'), L('Lo que conviene saber antes de gastar en cartas Pokémon.', 'What to know before spending on Pokémon cards.')],
     noticias: [L('Noticias', 'News'), L('Novedades del juego de cartas Pokémon.', 'Pokémon TCG news.')],
     pro: ['Shiro Pro', L('Escaneos ilimitados y más herramientas para coleccionistas.', 'Unlimited scans and more collector tools.')],
