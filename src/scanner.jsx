@@ -11,7 +11,8 @@ import { GradeTool, measureBorders, centeringFrom } from './grading.jsx';
 import { embed, matchCatalog, matchLocal, warmVisual } from './lib/visual.js';
 
 const MONTH = () => new Date().toISOString().slice(0, 7);
-export const FREE_SCANS = 10;
+// Sin límite de escaneos (antes 10 al mes en el plan gratis). Pon un número para volver a limitarlos.
+export const FREE_SCANS = Infinity;
 export function scansUsed() {
   try { const v = JSON.parse(localStorage.getItem('scans') || 'null'); return v?.m === MONTH() ? v.n : 0; } catch { return 0; }
 }
@@ -514,7 +515,7 @@ export function Scanner({ lang, pro, localCards = [], onPick, onAddAll, onSearch
             </div>
           )}
           <Tray />
-          <p className="footnote center">{pro ? L('Escaneos ilimitados con Pro.', 'Unlimited scans with Pro.') : L(`Te quedan ${left} escaneos gratis este mes.`, `You have ${left} free scans left this month.`)}</p>
+          {Number.isFinite(left) && <p className="footnote center">{pro ? L('Escaneos ilimitados con Pro.', 'Unlimited scans with Pro.') : L(`Te quedan ${left} escaneos gratis este mes.`, `You have ${left} free scans left this month.`)}</p>}
         </>
       )}
       {gradeIdx == null && step === 'reading' && (

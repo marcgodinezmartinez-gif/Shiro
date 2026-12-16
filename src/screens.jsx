@@ -136,7 +136,7 @@ export function CookieBar({ open, onDone, go }) {
 
 /* ---------- Portada para visitantes ---------- */
 const FAQ = [
-  ['¿Es gratis?', 'Sí. Tu carpeta, la comunidad, el foro y las guías son gratis. Tienes 10 escaneos al mes, y con Pro son ilimitados.'],
+  ['¿Es gratis?', 'Sí. Tu carpeta, el escáner, los sobres, la comunidad, el foro y las guías son gratis y sin límite.'],
   ['¿Qué cartas reconoce?', 'Cartas de Pokémon en inglés, español y japonés. Las chinas están en camino.'],
   ['¿La nota es oficial?', 'No. Es una estimación a partir de tu foto, útil para decidir si merece la pena graduar en PSA.'],
   ['¿De dónde salen los precios?', 'De ventas reales en marketplaces públicos, pasadas a euros y actualizadas cada día.'],
@@ -452,7 +452,7 @@ export function Onboarding({ open, onOpenChange, onFinish, startStep = 0, mode =
             <div className="ob-done">
               <span className="app-icon big" aria-hidden="true"><Logo size={88} /></span>
               <Drawer.Title className="d-title center">{T("Todo listo")}</Drawer.Title>
-              <Drawer.Description className="d-desc center">{L('Crea una carpeta para cada set que coleccionas y ve llenándola. Tienes 10 escaneos gratis cada mes.', 'Create a binder for each set you collect and start filling it. You get 10 free scans every month.')}</Drawer.Description>
+              <Drawer.Description className="d-desc center">{L('Crea una carpeta para cada set que coleccionas y ve llenándola. Escanea tus cartas sin límite.', 'Create a binder for each set you collect and start filling it. Scan your cards without limits.')}</Drawer.Description>
               <Button size="lg" className="full" onClick={() => { close(false); onFinish(langs); }}>{T("Ir a mi carpeta")}</Button>
             </div>
           )}
@@ -465,7 +465,7 @@ export function Onboarding({ open, onOpenChange, onFinish, startStep = 0, mode =
 /* ---------- Pro ---------- */
 const PRO_FAQ = [
   ['¿Puedo cancelar cuando quiera?', 'Sí, desde Ajustes. Sigues teniendo Pro hasta que acabe el periodo que pagaste.'],
-  ['¿Qué pasa con mi colección si dejo Pro?', 'Nada. Tu carpeta, tus fotos y tus notas se quedan. Solo vuelves a 10 escaneos al mes.'],
+  ['¿Qué pasa con mi colección si dejo Pro?', 'Nada. Tu carpeta, tus fotos y tus notas se quedan. Solo dejas de ver el histórico de precios y los avisos.'],
   ['¿Cómo se paga?', 'Con tarjeta, Apple Pay o Google Pay, a través de Stripe.'],
 ];
 export function ProPage({ session, profile, onAuth }) {
@@ -501,7 +501,7 @@ export function ProPage({ session, profile, onAuth }) {
           <div className="plan-price"><span>0 €</span></div>
           <p className="plan-sub">{T("Para empezar tu colección.")}</p>
           <ul className="plan-list">
-            {['10 escaneos al mes', 'Carpeta sin límite de cartas', 'Precio actual de cada carta', 'Comunidad, foro y guías'].map((x) => <li key={x}><Icon.check />{T(x)}</li>)}
+            {[L('Escaneos ilimitados', 'Unlimited scans'), 'Carpeta sin límite de cartas', 'Precio actual de cada carta', 'Comunidad, foro y guías'].map((x) => <li key={x}><Icon.check />{T(x)}</li>)}
           </ul>
           <Button variant="secondary" size="lg" disabled>{pro ? L('Plan gratis', 'Free plan') : T("Tu plan actual")}</Button>
         </div>
@@ -511,7 +511,7 @@ export function ProPage({ session, profile, onAuth }) {
           <div className="plan-price"><NumberFlow value={price} locales={LOCALE()} format={{ style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }} /><small>{T("al mes")}</small></div>
           <p className="plan-sub">{T(period === 'anual' ? '34,99 € al año.' : 'Cancela cuando quieras.')}</p>
           <ul className="plan-list">
-            {['Escaneos ilimitados', 'Histórico de precios de cada carta', 'Avisos cuando una carta sube o baja', 'Nota estimada con detalle de centrado y esquinas', 'Sin anuncios'].map((x) => <li key={x}><Icon.check />{T(x)}</li>)}
+            {['Histórico de precios de cada carta', 'Avisos cuando una carta sube o baja', 'Nota estimada con detalle de centrado y esquinas', 'Sin anuncios'].map((x) => <li key={x}><Icon.check />{T(x)}</li>)}
           </ul>
           {pro
             ? <Button size="lg" disabled={busy} onClick={() => go(openBillingPortal)}>{busy ? L('Abriendo…', 'Opening…') : L('Gestionar suscripción', 'Manage subscription')}</Button>
@@ -577,7 +577,7 @@ export function Settings({ me, profile, go, onLogout, lang, setLang, onSaveProfi
       </div>
       <div className="settings-group">
         <h2>{T("Suscripción")}</h2>
-        <div className="setting"><span><b>{T("Plan gratis")}</b><span>{T("10 escaneos al mes.")}</span></span><Button variant="secondary" size="sm" onClick={() => go('pro')}>{T("Ver Pro")}</Button></div>
+        <div className="setting"><span><b>{T("Plan gratis")}</b><span>{L('Escaneos ilimitados.', 'Unlimited scans.')}</span></span><Button variant="secondary" size="sm" onClick={() => go('pro')}>{T("Ver Pro")}</Button></div>
       </div>
       <div className="settings-group">
         <h2>{T("Tus datos")}</h2>

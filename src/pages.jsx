@@ -461,7 +461,7 @@ export function Profile({ me, owned, posts, scansLeft, onOpenCard, go }) {
         </div>
 
         <div className="stack">
-          <div className="panel">
+          {Number.isFinite(scansLeft) && <div className="panel">
             <Progress.Root value={scansLeft} max={10} className="progress">
               <Progress.Label className="panel-title">{T("Escaneos gratis este mes")}</Progress.Label>
               <span className="progress-value">{L(`Te quedan ${scansLeft} de 10`, `${scansLeft} of 10 left`)}</span>
@@ -469,7 +469,7 @@ export function Profile({ me, owned, posts, scansLeft, onOpenCard, go }) {
             </Progress.Root>
             <p className="panel-text">{T("Con Pro escaneas sin límite y ves el histórico de precios de cada carta.")}</p>
             <Button variant="secondary" size="sm">{T("Ver Pro")}</Button>
-          </div>
+          </div>}
           <div className="panel">
             <b className="panel-title">{T("Logros")}</b>
             <div className="badges">
