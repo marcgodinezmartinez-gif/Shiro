@@ -6,13 +6,25 @@ import clsx from 'clsx';
 import { toast } from 'sonner';
 import { Button, HoloCard, eur } from './ui.jsx';
 import { L } from './i18n.js';
-import { getSets, getSet, getSetRarities, logoFallback, langTag, cardLang } from './lib/tcgdex.js';
+import { getSets, getSet, getSetRarities, logoFallback, langTag, cardLang, img } from './lib/tcgdex.js';
 import { getLatestPrices } from './lib/supabase.js';
 import { openPack, TIER_LABEL, isHit, eraOf } from './lib/packs.js';
 import { BinderView } from './binders.jsx';
 
 const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const hue = (id) => [...String(id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
+// Imagen de TCGdex: primero en el idioma elegido; si TCGdex no la tiene, la inglesa (misma ilustración)
+const toEn = (u) => u?.replace(/assets\.tcgdex\.net\/(es|fr|de|it|pt)\//, 'assets.tcgdex.net/en/');
+const sized = (u, q) => u?.replace(/\/(low|high)\.(webp|png|jpg)$/, `/${q}.webp`);
+function CardImg({ c, q = 'high', className }) {
+  const first = sized(c.src, q);
+  const [src, setSrc] = useState(first);
+  useEffect(() => { setSrc(first); }, [first]);
+  const fail = () => { const en = toEn(src); setSrc(en && en !== src ? en : null); };
+  if (!src) return <div className={clsx('pk-ph', className)}><b>{c.name}</b><small>{c.localId}</small></div>;
+  return <img className={className} src={src} alt={c.name} draggable="false" decoding="async" onError={fail} />;
+}
+
 const GLOW = { RR: '#8fd0ff', ACE: '#ff7ad9', IR: '#7cf3c0', UR: '#c9b6ff', SIR: '#ffcf5c', HR: '#ffd700' };
 
 export function PacksPage({ lang, session, onAuth, digital, onAdd, onOpenCard }) {
@@ -34,8 +46,13 @@ export function PacksPage({ lang, session, onAuth, digital, onAdd, onOpenCard })
     setLoading(0);
     try {
       const [set, rar] = await Promise.all([getSet(s.id, cl), getSetRarities(s.id, cl, (p) => setLoading(p))]);
-      if (!set?.cards?.length) throw new Error('empty');
-      setChosen({ set, cards: set.cards.filter((c) => c.src).map((c) => ({ ...c, rarity: rar.get(c.id) ?? null })) });
+      // imagen y rareza: la del set y, si falta, la de la ficha de cada carta en TCGdex
+      const cards = (set?.cards ?? []).filter((c) => c?.id).map((c) => {
+        const info = rar.get(c.id) || {};
+        return { ...c, name: c.name || info.name || c.localId, src: c.src || img(info.image, 'low'), rarity: info.rarity ?? null };
+      }).filter((c) => c.src);
+      if (cards.length < 10) throw new Error('empty');
+      setChosen({ set, cards });
       setStage('closed'); setPack(null);
       window.scrollTo({ top: 0, behavior: 'auto' });
     } catch { toast(L('No se pudo preparar este set', 'Could not load this set')); }
@@ -44,10 +61,11 @@ export function PacksPage({ lang, session, onAuth, digital, onAdd, onOpenCard })
 
   const owned = useMemo(() => new Set(digital.map((d) => `${d.card_id}|${d.lang}`)), [digital]);
   const open = () => {
-    const p = openPack(chosen.set, chosen.cards, cl).map((c) => ({ ...c, isNew: !owned.has(`${c.id}|${cl}`) }));
+    const p = openPack(chosen.set, chosen.cards, cl).filter((c) => c?.id).map((c) => ({ ...c, isNew: !owned.has(`${c.id}|${cl}`) }));
     setPack(p); setIdx(0); setPrices({});
     setStage(reduced ? 'reveal' : 'tearing');
     if (!reduced) setTimeout(() => setStage('reveal'), 650);
+    p.forEach((c) => { const i = new Image(); i.src = sized(c.src, 'high'); });
     onAdd(p, chosen.set.id, cl); // se guarda ya, aunque cierres antes de verlas todas
     getLatestPrices([...new Set(p.map((c) => c.id))]).then((rows) => setPrices(Object.fromEntries(rows.map((r) => [r.card_id, r])))).catch(() => {});
   };
@@ -145,7 +163,7 @@ export function PacksPage({ lang, session, onAuth, digital, onAdd, onOpenCard })
                   <motion.div key={idx} className={clsx('pk-card', isHit(pack[idx].tier) && 'is-hit')} style={{ '--glow': GLOW[pack[idx].tier] ?? 'transparent' }}
                     initial={reduced ? false : { opacity: 0, y: 40, rotateY: 90, scale: 0.92 }} animate={{ opacity: 1, y: 0, rotateY: 0, scale: 1 }}
                     exit={reduced ? undefined : { opacity: 0, x: -120, rotate: -8, transition: { duration: 0.22 } }} transition={{ type: 'spring', stiffness: 260, damping: 24 }}>
-                    {isHit(pack[idx].tier) ? <HoloCard c={pack[idx]} tilt={18} /> : <img src={pack[idx].src} alt={pack[idx].name} />}
+                    {isHit(pack[idx].tier) ? <HoloCard c={{ ...pack[idx], src: sized(pack[idx].src, 'high') }} tilt={18} /> : <CardImg c={pack[idx]} q="high" />}
                   </motion.div>
                 </AnimatePresence>
               </button>
@@ -168,7 +186,7 @@ export function PacksPage({ lang, session, onAuth, digital, onAdd, onOpenCard })
               <div className="pk-sum-grid">
                 {pack.map((c, i) => (
                   <button key={i} className={clsx('pk-mini', isHit(c.tier) && 'is-hit')} style={{ '--glow': GLOW[c.tier] ?? 'transparent' }} onClick={() => onOpenCard(c.id, cl)}>
-                    <img src={c.src} alt={c.name} loading="lazy" />
+                    <CardImg c={c} q="low" />
                     {c.isNew && <em>{L('Nueva', 'New')}</em>}
                     <small>{c.reverse ? L('Inversa', 'Reverse') : TIER_LABEL(L)[c.tier]}{priceOf(c) ? ` · ${eur(priceOf(c))}` : ''}</small>
                   </button>

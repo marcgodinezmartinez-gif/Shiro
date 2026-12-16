@@ -298,7 +298,8 @@ export default function App() {
   }, [tab, lang]);
   const [owned, setOwned] = useState([]);
   // Colección digital (sobres virtuales): en Supabase con sesión, en este navegador sin ella
-  const [digital, setDigital] = useState(() => { try { return JSON.parse(localStorage.getItem('shiro:digital') || '[]'); } catch { return []; } });
+  const readDigital = () => { try { return JSON.parse(localStorage.getItem('shiro:digital') || '[]').filter((d) => d?.card_id && d.card_id !== 'undefined'); } catch { return []; } };
+  const [digital, setDigital] = useState(readDigital);
   const [fresh, setFresh] = useState(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
@@ -326,9 +327,9 @@ export default function App() {
     ?? local(id) ?? ownedRef.current.find((c) => c.id === id)
     ?? (await getCard(id, l).then((c) => c && { ...c, lang: l }).catch(() => null));
   const addPack = (cards, setId, l) => {
-    const merged = new Map(digital.map((d) => [`${d.card_id}|${d.lang}`, { ...d }]));
+    const merged = new Map(digital.filter((d) => d?.card_id && d.card_id !== 'undefined').map((d) => [`${d.card_id}|${d.lang}`, { ...d }]));
     const add = new Map();
-    cards.forEach((c) => {
+    cards.filter((c) => c?.id).forEach((c) => {
       const k = `${c.id}|${l}`;
       const a = add.get(k) ?? { card_id: c.id, lang: l, set_id: setId, qty: 0, tier: c.tier };
       a.qty++; add.set(k, a);
@@ -432,10 +433,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!user) { setProfile(null); setOwned([]); setBinderRows([]); setBinder(null); try { setDigital(JSON.parse(localStorage.getItem('shiro:digital') || '[]')); } catch { setDigital([]); } return; }
+    if (!user) { setProfile(null); setOwned([]); setBinderRows([]); setBinder(null); setDigital(readDigital()); return; }
     getDigital().then(async (rows) => {
       // lo abierto sin cuenta se sube al entrar
-      let local = []; try { local = JSON.parse(localStorage.getItem('shiro:digital') || '[]'); } catch {}
+      const local = readDigital();
       if (local.length) {
         try { await addDigital(local.map((d) => ({ card_id: d.card_id, lang: d.lang, set_id: d.set_id, qty: d.qty, tier: d.tier }))); localStorage.removeItem('shiro:digital'); rows = await getDigital(); } catch {}
       }

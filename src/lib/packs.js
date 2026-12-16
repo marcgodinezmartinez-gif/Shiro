@@ -61,6 +61,7 @@ const RATES = {
 };
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const any = (...lists) => lists.find((l) => l?.length) ?? [];
 
 // cards: [{ id, localId, name, src, rarity }] del set; devuelve las cartas del sobre en orden de apertura
 export function openPack(set, cards, lang) {
@@ -68,10 +69,10 @@ export function openPack(set, cards, lang) {
   const by = Object.fromEntries(TIERS.map((t) => [t, []]));
   cards.forEach((c) => by[tierOf(c.rarity) ?? guessTier(c, set.official, set.total)].push(c));
   // si el set no tiene comunes/infrecuentes reconocibles (sets especiales), se usan las disponibles
-  const base = by.C.length ? by.C : by.U.length ? by.U : cards;
-  const unc = by.U.length ? by.U : base;
-  const rares = by.R.length ? by.R : by.RR.length ? by.RR : unc;
-  const pool = [...by.C, ...by.U, ...by.R];
+  const base = any(by.C, by.U, cards);
+  const unc = any(by.U, base);
+  const rares = any(by.R, by.RR, unc);
+  const pool = any([...by.C, ...by.U, ...by.R], base);
 
   // sorteo de una ranura: prueba los niveles raros de más raro a más común; si el set no tiene ese nivel, se salta
   const roll = (table, fallback) => {
@@ -87,12 +88,12 @@ export function openPack(set, cards, lang) {
   for (let i = 0; i < nC; i++) add(pick(base), 'C');
   for (let i = 0; i < (era === 'jp' ? 1 : 3); i++) add(pick(unc), 'U');
   if (era === 'sv') {
-    const a = roll(RATES.sv.rev1, () => ({ card: pick(pool.length ? pool : base), tier: 'REV' }));
+    const a = roll(RATES.sv.rev1, () => ({ card: pick(pool), tier: 'REV' }));
     add(a.card, a.tier, { reverse: a.tier === 'REV' });
-    const b = roll(RATES.sv.rev2, () => ({ card: pick(pool.length ? pool : base), tier: 'REV' }));
+    const b = roll(RATES.sv.rev2, () => ({ card: pick(pool), tier: 'REV' }));
     add(b.card, b.tier, { reverse: b.tier === 'REV' });
   } else if (era !== 'jp') {
-    const b = roll(RATES[era].rev2, () => ({ card: pick(pool.length ? pool : base), tier: 'REV' }));
+    const b = roll(RATES[era].rev2, () => ({ card: pick(pool), tier: 'REV' }));
     add(b.card, b.tier, { reverse: b.tier === 'REV' });
   }
   const r = roll(RATES[era].rare, () => ({ card: pick(rares), tier: 'R' }));

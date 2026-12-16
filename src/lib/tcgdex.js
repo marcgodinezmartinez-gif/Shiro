@@ -207,16 +207,16 @@ export const getTypes = (lang) => listOf('types', lang);
 // comparten id, así que se usa el inglés (las rarezas vienen con el mismo nombre en todos los sets).
 export async function getSetRarities(setId, lang, onProgress) {
   const L = cardLang(lang) === 'ja' ? 'ja' : 'en';
-  const key = `tcgdex:rar:${L}:${setId}`;
+  const key = `tcgdex:rar2:${L}:${setId}`;
   const hit = cached(key);
   if (hit) return new Map(hit);
   const set = await get(`/${L}/sets/${enc(setId)}`);
-  const ids = (set?.cards ?? []).map((c) => c.id);
+  const ids = (set?.cards ?? []).map((c) => c.id).filter(Boolean);
   const out = [];
   let done = 0;
   for (let i = 0; i < ids.length; i += 12) {
     const part = await Promise.all(ids.slice(i, i + 12).map((id) => get(`/${L}/cards/${enc(id)}`).catch(() => null)));
-    part.forEach((d, j) => out.push([ids[i + j], d?.rarity ?? null]));
+    part.forEach((d, j) => out.push([ids[i + j], { rarity: d?.rarity ?? null, image: d?.image ?? null, name: d?.name ?? null }]));
     done += part.length; onProgress?.(done / ids.length);
   }
   store(key, out);
