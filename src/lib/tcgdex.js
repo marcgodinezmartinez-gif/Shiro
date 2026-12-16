@@ -210,12 +210,15 @@ export async function getSetRarities(setId, lang, onProgress) {
   const key = `tcgdex:rar2:${L}:${setId}`;
   const hit = cached(key);
   if (hit) return new Map(hit);
-  const set = await get(`/${L}/sets/${enc(setId)}`);
+  // si el set no está en inglés (o en japonés) en TCGdex, se usa el del idioma pedido
+  let src = L;
+  let set = await get(`/${L}/sets/${enc(setId)}`).catch(() => null);
+  if (!set?.cards?.length) { src = cardLang(lang); set = await get(`/${src}/sets/${enc(setId)}`).catch(() => null); }
   const ids = (set?.cards ?? []).map((c) => c.id).filter(Boolean);
   const out = [];
   let done = 0;
   for (let i = 0; i < ids.length; i += 12) {
-    const part = await Promise.all(ids.slice(i, i + 12).map((id) => get(`/${L}/cards/${enc(id)}`).catch(() => null)));
+    const part = await Promise.all(ids.slice(i, i + 12).map((id) => get(`/${src}/cards/${enc(id)}`).catch(() => null)));
     part.forEach((d, j) => out.push([ids[i + j], { rarity: d?.rarity ?? null, image: d?.image ?? null, name: d?.name ?? null }]));
     done += part.length; onProgress?.(done / ids.length);
   }

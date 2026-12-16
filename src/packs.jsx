@@ -45,7 +45,7 @@ export function PacksPage({ lang, session, onAuth, digital, onAdd, onOpenCard })
   const choose = async (s) => {
     setLoading(0);
     try {
-      const [own, rar] = await Promise.all([getSet(s.id, cl).catch(() => null), getSetRarities(s.id, cl, (p) => setLoading(p))]);
+      const [own, rar] = await Promise.all([getSet(s.id, cl).catch(() => getSet(s.id, 'en').catch(() => null)), getSetRarities(s.id, cl, (p) => setLoading(p)).catch(() => new Map())]);
       // si TCGdex aún no tiene el set completo en este idioma, se usa el inglés (mismas cartas e ilustraciones)
       let set = own, useLang = cl;
       if ((set?.cards?.length ?? 0) < 10 && cl !== 'en' && cl !== 'ja') { set = await getSet(s.id, 'en').catch(() => null); useLang = 'en'; }
